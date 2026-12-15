@@ -1,0 +1,26 @@
+# Virtual environment
+venv/
+.venv/
+ENV/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local SQLite database (WAL & SHM included)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+
+# Environment variables & secrets
+.env
+.env.*
+.streamlit/secrets.toml
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
