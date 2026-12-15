@@ -258,3 +258,61 @@ Trả về JSON gồm đúng 2 trường:
         tags_str = str(raw_tags).strip()
 
     return blueprint_md, tags_str
+
+
+def optimize_video_seo_pack(
+    api_key: str,
+    scorecard: Dict,
+    model_name: str = "gemini-3.8-flash",
+) -> Dict:
+    """
+    Dựa trên bảng chấm điểm SEO Scorecard của 1 video (của bạn hoặc của đối thủ),
+    dùng Gemini tối ưu lại bộ Title + 200 ký tự đầu Mô tả + trọn bộ Tags ~460/500 ký tự
+    đạt chuẩn Tam Giác Vàng (Tripled Keywords) điểm SEO 95+/100.
+    """
+    client = genai.Client(api_key=api_key)
+
+    weak_items = [c["label"] for c in scorecard.get("checklist", []) if not c.get("passed")]
+    existing_tags = ", ".join((scorecard.get("tags") or [])[:25]) or "(Video này hiện không gắn tag ẩn nào)"
+    desc_preview = (scorecard.get("description") or "")[:600]
+
+    prompt = f"""
+Bạn là chuyên gia tối ưu thuật toán tìm kiếm & đề xuất YouTube (vidIQ Boost Coach).
+
+Dưới đây là thông số SEO hiện tại của video:
+- **Tiêu đề:** {scorecard.get("title")}
+- **Kênh:** {scorecard.get("channel_name")}
+- **Điểm SEO hiện tại:** {scorecard.get("seo_score")}/100
+- **Tags hiện tại:** {existing_tags}
+- **Đoạn đầu mô tả hiện tại:** {desc_preview}
+- **Các điểm yếu chưa đạt chuẩn:** {", ".join(weak_items) if weak_items else "Đã khá tốt, hãy nâng cấp CTR mạnh hơn nữa."}
+
+Hãy tạo một gói **SEO Boost nâng cấp vượt trội** (giữ đúng ngôn ngữ chủ đạo của tiêu đề gốc, giải thích chiến lược bằng Tiếng Việt).
+Trả về JSON gồm đúng 4 trường:
+1. "optimized_titles": Mảng 3 tiêu đề tối ưu (độ dài 45-68 ký tự, chứa từ khóa chính ngay nửa đầu tiêu đề + yếu tố kích thích CTR cao).
+2. "optimized_desc_intro": Đoạn mở đầu mô tả chuẩn SEO (200-320 ký tự) lồng ghép tự nhiên ít nhất 3 từ khóa chính để kích hoạt Tripled Keywords.
+3. "optimized_tags": Mảng khoảng 16-22 tags (kết hợp từ khóa chính + long-tail tags 2-4 từ sao cho tổng độ dài xấp xỉ 420-480 ký tự, nằm gọn trong giới hạn 500 ký tự của YouTube).
+4. "strategy_notes": 3 gạch đầu dòng ngắn gọn (Tiếng Việt) chỉ rõ cách vượt mặt video gốc này.
+"""
+
+    response = client.models.generate_content(
+        model=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+        ),
+    )
+
+    data = json.loads(response.text)
+    titles = [str(x).strip() for x in (data.get("optimized_titles") or []) if str(x).strip()]
+    tags = [str(x).strip() for x in (data.get("optimized_tags") or []) if str(x).strip()]
+    notes = data.get("strategy_notes") or []
+    if isinstance(notes, str):
+        notes = [notes]
+
+    return {
+        "optimized_titles": titles[:3],
+        "optimized_desc_intro": str(data.get("optimized_desc_intro", "")).strip(),
+        "optimized_tags": tags,
+        "strategy_notes": [str(n).strip() for n in notes if str(n).strip()],
+    }

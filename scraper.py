@@ -1,4 +1,5 @@
 import json
+import re
 import urllib.parse
 import urllib.request
 from typing import Dict, Tuple, List
@@ -141,3 +142,81 @@ def search_youtube_keyword(keyword: str, max_results: int = 25) -> List[Dict]:
         })
 
     return results
+
+
+def extract_video_id(video_input: str) -> str:
+    """Trích xuất video_id (11 ký tự) từ mọi dạng link YouTube hoặc ID trực tiếp."""
+    s = (video_input or "").strip()
+    if not s:
+        raise ValueError("Vui lòng nhập đường dẫn hoặc ID video YouTube.")
+
+    if re.fullmatch(r"[\w-]{11}", s):
+        return s
+
+    patterns = [
+        r"(?:v=)([\w-]{11})",
+        r"(?:youtu\.be/)([\w-]{11})",
+        r"(?:/shorts/)([\w-]{11})",
+        r"(?:/live/)([\w-]{11})",
+        r"(?:/embed/)([\w-]{11})",
+    ]
+    for pat in patterns:
+        m = re.search(pat, s)
+        if m:
+            return m.group(1)
+
+    raise ValueError("Không nhận diện được Video ID hợp lệ từ đường dẫn này.")
+
+
+def fetch_video_deep_metadata(video_input: str) -> Dict:
+    """
+    Bóc tách sâu toàn bộ Metadata của 1 video YouTube (Tags ẩn, Description,
+    Chapters, Like/Comment/Subscriber count, Upload timestamp...) như vidIQ Extension.
+    """
+    vid_id = extract_video_id(video_input)
+    target_url = f"https://www.youtube.com/watch?v={vid_id}"
+
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+    }
+
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(target_url, download=False)
+
+    if not info:
+        raise ValueError("Không thể bóc tách metadata của video này.")
+
+    thumbs = info.get("thumbnails") or []
+    thumb_url = thumbs[-1]["url"] if thumbs else f"https://i.ytimg.com/vi/{vid_id}/maxresdefault.jpg"
+    raw_chapters = info.get("chapters") or []
+    chapters = [
+        {
+            "title": str(ch.get("title", "")).strip(),
+            "start_time": int(ch.get("start_time", 0)),
+        }
+        for ch in raw_chapters
+        if isinstance(ch, dict)
+    ]
+
+    return {
+        "video_id": info.get("id") or vid_id,
+        "title": info.get("title") or "No Title",
+        "description": info.get("description") or "",
+        "tags": [str(t).strip() for t in (info.get("tags") or []) if str(t).strip()],
+        "categories": [str(c).strip() for c in (info.get("categories") or []) if str(c).strip()],
+        "chapters": chapters,
+        "views": int(info.get("view_count") or 0),
+        "likes": int(info.get("like_count") or 0),
+        "comments": int(info.get("comment_count") or 0),
+        "subscribers": int(info.get("channel_follower_count") or 0),
+        "upload_date": info.get("upload_date") or "",
+        "timestamp": info.get("timestamp") or info.get("release_timestamp"),
+        "duration": int(info.get("duration") or 0),
+        "thumbnail": thumb_url,
+        "channel_name": info.get("channel") or info.get("uploader") or "Unknown Channel",
+        "channel_id": info.get("channel_id") or "",
+        "channel_url": info.get("channel_url") or info.get("uploader_url") or "",
+        "url": f"https://www.youtube.com/watch?v={vid_id}",
+    }

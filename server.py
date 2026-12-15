@@ -100,6 +100,18 @@ class IdeaBlueprintRequest(BaseModel):
     force_refresh: bool = False
 
 
+class VideoSpyInspectRequest(BaseModel):
+    video_input: str
+    force_refresh: bool = False
+
+
+class VideoSpyBoostRequest(BaseModel):
+    video_id: str
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+    force_refresh: bool = False
+
+
 def _resolve_api_key(provided_key: str) -> str:
     key = (provided_key or "").strip() or os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
@@ -469,6 +481,58 @@ def create_or_get_idea_blueprint(idea_id: int, req: IdeaBlueprintRequest):
         return {"idea": db.get_daily_idea_by_id(idea_id), "from_cache": False}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi khi tạo Kịch bản & SEO: {exc}") from exc
+
+
+# ─── Video Deep Spy & SEO Scorecard API (vidIQ Extension Style) ───────────────
+
+@app.get("/api/spy/recent")
+def list_recent_spied_videos():
+    return {"items": db.get_recent_video_seo_audits(limit=12)}
+
+
+@app.post("/api/spy/inspect")
+def inspect_video_seo(req: VideoSpyInspectRequest):
+    try:
+        vid_id = scraper.extract_video_id(req.video_input)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not req.force_refresh:
+        cached = db.get_cached_video_seo_audit(vid_id)
+        if cached:
+            return cached
+
+    try:
+        meta = scraper.fetch_video_deep_metadata(vid_id)
+        scorecard = analytics.build_video_seo_scorecard(meta)
+        db.save_video_seo_audit(scorecard)
+        result = db.get_cached_video_seo_audit(vid_id) or scorecard
+        result["from_cache"] = False
+        return result
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi bóc tách metadata video: {exc}") from exc
+
+
+@app.post("/api/spy/boost")
+def boost_video_seo_with_ai(req: VideoSpyBoostRequest):
+    cached = db.get_cached_video_seo_audit(req.video_id)
+    if not cached:
+        raise HTTPException(status_code=404, detail="Hãy bấm 'Soi Video' trước khi chạy AI SEO Boost.")
+
+    if cached.get("ai_boost") and not req.force_refresh:
+        return {"ai_boost": cached["ai_boost"], "from_cache": True}
+
+    api_key = _resolve_api_key(req.api_key)
+    try:
+        boost_data = ai_analyzer.optimize_video_seo_pack(
+            api_key=api_key,
+            scorecard=cached,
+            model_name=req.model_name,
+        )
+        db.save_video_seo_boost(req.video_id, boost_data)
+        return {"ai_boost": boost_data, "from_cache": False}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi chạy AI SEO Boost: {exc}") from exc
 
 
 if __name__ == "__main__":

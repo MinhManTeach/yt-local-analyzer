@@ -106,6 +106,19 @@ def init_db():
         )
     """)
 
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS video_seo_audits (
+            video_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            channel_name TEXT NOT NULL,
+            seo_score INTEGER NOT NULL,
+            tag_count INTEGER NOT NULL,
+            payload_json TEXT NOT NULL,
+            boost_json TEXT,
+            audited_at TEXT NOT NULL
+        )
+    """)
+
     cur.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_video ON view_snapshots(video_id, scraped_at)")
     conn.commit()
     conn.close()
@@ -458,3 +471,76 @@ def delete_daily_idea(idea_id: int):
     cur.execute("DELETE FROM daily_ideas WHERE id = ?", (idea_id,))
     conn.commit()
     conn.close()
+
+
+def save_video_seo_audit(scorecard: Dict):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO video_seo_audits (
+            video_id, title, channel_name, seo_score, tag_count, payload_json, audited_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(video_id) DO UPDATE SET
+            title = excluded.title,
+            channel_name = excluded.channel_name,
+            seo_score = excluded.seo_score,
+            tag_count = excluded.tag_count,
+            payload_json = excluded.payload_json,
+            audited_at = excluded.audited_at
+    """, (
+        scorecard["video_id"],
+        scorecard["title"],
+        scorecard["channel_name"],
+        int(scorecard["seo_score"]),
+        len(scorecard.get("tags") or []),
+        json.dumps(scorecard, ensure_ascii=False),
+        now,
+    ))
+    conn.commit()
+    conn.close()
+
+
+def save_video_seo_boost(video_id: str, boost_data: Dict):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        UPDATE video_seo_audits
+        SET boost_json = ?
+        WHERE video_id = ?
+    """, (json.dumps(boost_data, ensure_ascii=False), video_id))
+    conn.commit()
+    conn.close()
+
+
+def get_cached_video_seo_audit(video_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT payload_json, boost_json, audited_at FROM video_seo_audits WHERE video_id = ?",
+        (video_id,),
+    )
+    row = cur.fetchone()
+    conn.close()
+    if not row:
+        return None
+    data = json.loads(row["payload_json"])
+    data["ai_boost"] = json.loads(row["boost_json"]) if row["boost_json"] else None
+    data["audited_at"] = row["audited_at"]
+    data["from_cache"] = True
+    return data
+
+
+def get_recent_video_seo_audits(limit: int = 12) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT video_id, title, channel_name, seo_score, tag_count, audited_at
+        FROM video_seo_audits
+        ORDER BY audited_at DESC
+        LIMIT ?
+    """, (limit,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows

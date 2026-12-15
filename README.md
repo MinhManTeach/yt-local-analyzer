@@ -14,6 +14,9 @@
   - Tự động tổng hợp các video Outlier mạnh nhất của đối thủ + từ khóa đang lên để đề xuất danh sách ý tưởng mới kèm nhãn dự đoán lượt xem (**Very High / High / Medium**).
   - Quản lý kho ý tưởng theo 3 tab **Ý tưởng mới / Đã lưu / Đã ẩn** lưu trực tiếp trong SQLite.
   - Bấm 1 chạm **Viết Kịch bản & SEO** để triển khai lời thoại Hook 45s đầu từng câu chữ, dàn ý giữ chân người xem (Retention Outline), mô tả chuẩn SEO và bộ **18 Tags copy-1-chạm**.
+- **Video Deep Spy & SEO Scorecard (0–100 — Giống vidIQ Extension):**
+  - Dán link bất kỳ video YouTube nào (hoặc bấm `Soi SEO` trên thẻ video) để bóc toàn bộ **Tags ẩn (XXX/500 ký tự)**, **Tam giác vàng Tripled Keywords**, **Chapters**, **Like/View Ratio**, **View/Sub Ratio** và **VPH trung bình**.
+  - Chấm điểm **SEO Scorecard (0–100)** qua 5 trụ cột + **Checklist kiểm toán 8 hạng mục** + nút **Copy toàn bộ Tags đối thủ 1 chạm** + **vidIQ AI Boost** tối ưu lại bộ SEO vượt mặt video gốc.
 - **Views Per Hour (VPH) & Auto-Scheduler chạy ngầm:** Tự động quét lại toàn bộ kênh theo chu kỳ (mặc định 60 phút/lần) để vẽ biểu đồ đường **VPH & Tổng lượt xem** theo thời gian thực.
 - **Từ khóa Ngách Nổi bật:** Thống kê & vẽ biểu đồ Top 15 từ khóa lặp lại nhiều nhất trong nhóm video Outlier của đối thủ, bấm 1 chạm chuyển sang Keyword Inspector.
 - **AI Content Coach & Gemini Vision Thumbnail (`gemini-3.8-flash`):**

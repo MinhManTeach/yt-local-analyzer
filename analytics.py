@@ -1,7 +1,7 @@
 import math
 import re
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Dict
 import pandas as pd
 import numpy as np
@@ -293,4 +293,257 @@ def build_keyword_inspector_report(
         "related_terms": related_terms,
         "top_channels": top_channels,
         "videos": search_videos,
+    }
+
+
+def build_video_seo_scorecard(meta: Dict) -> Dict:
+    """
+    Chấm điểm SEO Scorecard (0-100) chuẩn phong cách vidIQ Extension:
+    - 5 Trụ cột SEO (Title, Hidden Tags, Tripled Keywords, Description & Chapters, Engagement)
+    - Bóc tách Tripled Keywords (xuất hiện ở cả Title + 200 ký tự đầu Description + Tags)
+    - Tính Like/View Ratio, View/Sub Ratio, Tốc độ View/ngày & VPH trung bình
+    - Checklist 8 hạng mục đạt/chưa đạt
+    """
+    title = meta.get("title") or ""
+    title_lower = title.lower()
+    desc = meta.get("description") or ""
+    desc_lower = desc.lower()
+    desc_intro_lower = desc_lower[:250]
+    tags: List[str] = meta.get("tags") or []
+    chapters = meta.get("chapters") or []
+
+    views = max(0, int(meta.get("views") or 0))
+    likes = max(0, int(meta.get("likes") or 0))
+    comments = max(0, int(meta.get("comments") or 0))
+    subs = max(0, int(meta.get("subscribers") or 0))
+    duration_sec = max(0, int(meta.get("duration") or 0))
+
+    # Thời gian đăng & Tốc độ tăng trưởng trung bình
+    now_ts = datetime.now(timezone.utc).timestamp()
+    pub_ts = meta.get("timestamp")
+    upload_date_str = meta.get("upload_date") or ""
+    formatted_date = ""
+    if pub_ts:
+        age_hours = max(1.0, (now_ts - float(pub_ts)) / 3600.0)
+        formatted_date = datetime.fromtimestamp(float(pub_ts), tz=timezone.utc).strftime("%Y-%m-%d")
+    elif len(upload_date_str) == 8 and upload_date_str.isdigit():
+        dt_pub = datetime.strptime(upload_date_str, "%Y%m%d").replace(tzinfo=timezone.utc)
+        age_hours = max(1.0, (now_ts - dt_pub.timestamp()) / 3600.0)
+        formatted_date = dt_pub.strftime("%Y-%m-%d")
+    else:
+        age_hours = 24.0
+
+    age_days = round(age_hours / 24.0, 1)
+    avg_vph = round(views / age_hours, 1)
+    views_per_day = int(round(views / max(1.0, age_hours / 24.0)))
+
+    # Khớp Tags trong Title & Description (Tripled Keywords kiểu vidIQ)
+    tags_in_title = []
+    tags_in_desc = []
+    tripled_keywords = []
+
+    for t in tags:
+        tl = t.lower()
+        in_t = tl in title_lower
+        in_d = tl in desc_lower
+        in_d_intro = tl in desc_intro_lower
+        if in_t:
+            tags_in_title.append(t)
+        if in_d:
+            tags_in_desc.append(t)
+        if in_t and (in_d_intro or in_d):
+            tripled_keywords.append(t)
+
+    tags_char_len = sum(len(t) for t in tags) + max(0, len(tags) - 1) * 2
+    hashtags = re.findall(r"#[\wÀ-ỹ]+", desc)
+    links_in_desc = re.findall(r"https?://\S+", desc)
+
+    # ─── Chấm điểm 5 Trụ cột (Mỗi trụ cột tối đa 20đ => Tổng 100đ) ───
+    # 1. Title Score (0-20)
+    t_len = len(title)
+    title_score = 0
+    if 38 <= t_len <= 72:
+        title_score += 10
+    elif 25 <= t_len <= 88:
+        title_score += 6
+    else:
+        title_score += 3
+
+    has_power_hook = bool(re.search(r"(\d+|\?|\!|\(|\)|\[|\])", title))
+    if has_power_hook:
+        title_score += 5
+    if tags_in_title:
+        title_score += 5
+
+    # 2. Hidden Tags Score (0-20)
+    tag_count = len(tags)
+    long_tail_tags = [t for t in tags if len(t.split()) >= 2]
+    if tags_char_len >= 320:
+        tags_score = 14
+    elif tags_char_len >= 180:
+        tags_score = 10
+    elif tag_count > 0:
+        tags_score = 5
+    else:
+        tags_score = 0
+    if len(long_tail_tags) >= 5:
+        tags_score += 6
+    elif len(long_tail_tags) >= 2:
+        tags_score += 3
+    tags_score = min(20, tags_score)
+
+    # 3. Tripled Keywords Alignment Score (0-20)
+    if len(tripled_keywords) >= 3:
+        tripled_score = 20
+    elif len(tripled_keywords) == 2:
+        tripled_score = 15
+    elif len(tripled_keywords) == 1:
+        tripled_score = 10
+    elif tags_in_title or tags_in_desc:
+        tripled_score = 5
+    else:
+        tripled_score = 0
+
+    # 4. Description & Chapters Score (0-20)
+    desc_len = len(desc)
+    desc_score = 0
+    if desc_len >= 400:
+        desc_score += 9
+    elif desc_len >= 150:
+        desc_score += 5
+    elif desc_len > 0:
+        desc_score += 2
+
+    has_timestamps = bool(chapters) or bool(re.search(r"\b\d{1,2}:\d{2}\b", desc))
+    if has_timestamps:
+        desc_score += 7
+    if links_in_desc or hashtags:
+        desc_score += 4
+    desc_score = min(20, desc_score)
+
+    # 5. Engagement & Breakout Performance Score (0-20)
+    like_rate = round((likes / views * 100.0), 2) if views > 0 else 0.0
+    comment_rate = round((comments / views * 100.0), 3) if views > 0 else 0.0
+    views_per_sub = round((views / subs), 2) if subs > 0 else 0.0
+
+    eng_score = 0
+    if like_rate >= 3.5:
+        eng_score += 10
+    elif like_rate >= 2.0:
+        eng_score += 7
+    elif like_rate > 0:
+        eng_score += 4
+
+    if views_per_sub >= 1.0:
+        eng_score += 6
+    elif views_per_sub >= 0.25:
+        eng_score += 4
+    elif views > 10_000:
+        eng_score += 3
+
+    if comment_rate >= 0.15:
+        eng_score += 4
+    elif comments > 0:
+        eng_score += 2
+    eng_score = min(20, eng_score)
+
+    seo_score = int(title_score + tags_score + tripled_score + desc_score + eng_score)
+    if seo_score >= 78:
+        verdict = "Chuẩn SEO Xuất Sắc"
+        verdict_level = "very_high"
+    elif seo_score >= 58:
+        verdict = "Tối ưu Khá Tốt"
+        verdict_level = "high"
+    elif seo_score >= 38:
+        verdict = "Trung Bình (Còn Lỗ Hổng)"
+        verdict_level = "medium"
+    else:
+        verdict = "SEO Yếu (Thiếu Tags/Mô Tả)"
+        verdict_level = "low"
+
+    checklist = [
+        {
+            "label": "Độ dài Tiêu đề chuẩn CTR (38–72 ký tự)",
+            "passed": 38 <= t_len <= 72,
+            "detail": f"Hiện tại: {t_len} ký tự",
+        },
+        {
+            "label": "Sử dụng bộ Tags ẩn tối ưu dung lượng (≥ 250/500 ký tự)",
+            "passed": tags_char_len >= 250,
+            "detail": f"{tag_count} tags ({tags_char_len}/500 ký tự)",
+        },
+        {
+            "label": "Có từ khóa dài (Long-tail Tags ≥ 2 từ)",
+            "passed": len(long_tail_tags) >= 4,
+            "detail": f"{len(long_tail_tags)} cụm long-tail tags",
+        },
+        {
+            "label": "Tam giác vàng Tripled Keywords (Khớp Title + Desc + Tags)",
+            "passed": len(tripled_keywords) >= 2,
+            "detail": f"{len(tripled_keywords)} từ khóa khớp cả 3 vị trí",
+        },
+        {
+            "label": "Mô tả chi tiết giàu ngữ cảnh (≥ 300 ký tự)",
+            "passed": desc_len >= 300,
+            "detail": f"{desc_len:,} ký tự",
+        },
+        {
+            "label": "Chia chương Timestamps / Chapters (ăn Key Moments Google)",
+            "passed": has_timestamps,
+            "detail": f"{len(chapters)} chương" if chapters else ("Có mốc thời gian" if has_timestamps else "Chưa chia chương"),
+        },
+        {
+            "label": "Tỷ lệ Like / View ấn tượng (≥ 2.5%)",
+            "passed": like_rate >= 2.5,
+            "detail": f"{like_rate}% ({likes:,} likes)",
+        },
+        {
+            "label": "Video bứt phá vượt quy mô kênh (Views ≥ 50% Subscribers)",
+            "passed": views_per_sub >= 0.5,
+            "detail": f"{views_per_sub}x lượng Sub" if subs > 0 else "Ẩn số Sub",
+        },
+    ]
+
+    return {
+        "video_id": meta["video_id"],
+        "title": title,
+        "url": meta["url"],
+        "thumbnail": meta["thumbnail"],
+        "channel_name": meta["channel_name"],
+        "channel_id": meta["channel_id"],
+        "channel_url": meta["channel_url"],
+        "subscribers": subs,
+        "published_date": formatted_date,
+        "age_days": age_days,
+        "duration_min": round(duration_sec / 60.0, 1) if duration_sec else 0.0,
+        "categories": meta.get("categories") or [],
+        "seo_score": seo_score,
+        "verdict": verdict,
+        "verdict_level": verdict_level,
+        "pillars": {
+            "title_score": title_score,
+            "tags_score": tags_score,
+            "tripled_score": tripled_score,
+            "desc_score": desc_score,
+            "engagement_score": eng_score,
+        },
+        "performance": {
+            "views": views,
+            "likes": likes,
+            "comments": comments,
+            "like_rate": like_rate,
+            "comment_rate": comment_rate,
+            "views_per_sub": views_per_sub,
+            "views_per_day": views_per_day,
+            "avg_vph": avg_vph,
+        },
+        "tags": tags,
+        "tags_char_len": tags_char_len,
+        "tripled_keywords": tripled_keywords,
+        "tags_in_title": tags_in_title,
+        "tags_in_desc": tags_in_desc,
+        "hashtags": hashtags[:12],
+        "chapters": chapters,
+        "description": desc,
+        "checklist": checklist,
     }
