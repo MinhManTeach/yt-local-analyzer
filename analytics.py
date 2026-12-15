@@ -1,5 +1,6 @@
+import math
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime
 from typing import List, Dict
 import pandas as pd
@@ -122,3 +123,174 @@ def extract_top_keywords(df: pd.DataFrame, min_outlier: float = 1.5, top_n: int 
 
     counts = Counter(words).most_common(top_n)
     return pd.DataFrame(counts, columns=["Từ khóa", "Số lần xuất hiện"])
+
+
+def build_keyword_inspector_report(
+    keyword: str,
+    search_videos: List[Dict],
+    autocomplete_suggestions: List[str],
+) -> Dict:
+    """
+    Tính toán bộ chỉ số Keyword Inspector chuẩn phong cách vidIQ:
+    - Demand Score (Tiềm năng lượt xem: 0-100)
+    - Competition Score (Độ cạnh tranh: 0-100, càng thấp càng dễ lên top)
+    - Overall Opportunity Score (Điểm cơ hội tổng hợp: 0-100)
+    - Từ khóa gợi ý & cụm từ mở rộng có view cao
+    - Top kênh đang thống trị từ khóa
+    """
+    kw_clean = keyword.strip()
+    kw_lower = kw_clean.lower()
+
+    if not search_videos:
+        return {
+            "keyword": kw_clean,
+            "overall_score": 0,
+            "demand_score": 0,
+            "competition_score": 0,
+            "verdict": "Không có dữ liệu",
+            "verdict_level": "low",
+            "stats": {
+                "video_count": 0,
+                "avg_views": 0,
+                "median_views": 0,
+                "max_views": 0,
+                "verified_ratio": 0,
+                "exact_title_ratio": 0,
+                "avg_duration_min": 0,
+            },
+            "autocomplete": autocomplete_suggestions,
+            "related_terms": [],
+            "top_channels": [],
+            "videos": [],
+        }
+
+    views_arr = np.array([v["views"] for v in search_videos], dtype=float)
+    median_views = float(np.median(views_arr))
+    avg_views = float(np.mean(views_arr))
+    p75_views = float(np.percentile(views_arr, 75))
+    max_views = float(np.max(views_arr))
+
+    # 1. Demand Score (0 - 100): Log-scale dựa trên trung vị và phân vị 75% lượt xem trang đầu
+    # ~1K views -> ~22, ~10K -> ~45, ~100K -> ~68, ~500K -> ~83, ~2M+ -> ~95+
+    blended_views = max(1.0, 0.6 * median_views + 0.4 * p75_views)
+    log_val = math.log10(blended_views)
+    demand_raw = (log_val - 2.2) / (6.5 - 2.2) * 100.0
+    viral_bonus = (float(np.mean(views_arr >= 250_000)) * 10.0)
+    demand_score = int(round(min(98.0, max(5.0, demand_raw + viral_bonus))))
+
+    # 2. Competition Score (0 - 100): Kênh tích xanh, mật độ khớp chính xác tiêu đề, tỷ lệ video triệu view
+    total_vids = len(search_videos)
+    verified_ratio = sum(1 for v in search_videos if v.get("channel_is_verified")) / total_vids
+    exact_title_ratio = sum(1 for v in search_videos if kw_lower in v["title"].lower()) / total_vids
+    mega_views_ratio = float(np.mean(views_arr >= 1_000_000))
+    unique_channels = len({v["channel_name"] for v in search_videos})
+    concentration_ratio = 1.0 - (unique_channels / total_vids)
+
+    comp_raw = (
+        verified_ratio * 34.0
+        + exact_title_ratio * 30.0
+        + mega_views_ratio * 24.0
+        + concentration_ratio * 12.0
+    )
+    competition_score = int(round(min(96.0, max(8.0, comp_raw))))
+
+    # 3. Overall Opportunity Score (0 - 100): Tiềm năng cao + Cạnh tranh vừa/thấp = Cơ hội vàng
+    overall_score = int(round(0.55 * demand_score + 0.45 * (100 - competition_score)))
+    overall_score = min(99, max(5, overall_score))
+
+    if overall_score >= 70:
+        verdict = "Rất Tiềm Năng (Very High)"
+        verdict_level = "very_high"
+    elif overall_score >= 56:
+        verdict = "Tốt (High)"
+        verdict_level = "high"
+    elif overall_score >= 42:
+        verdict = "Trung Bình (Medium)"
+        verdict_level = "medium"
+    else:
+        verdict = "Cạnh Tranh Gắt (Low)"
+        verdict_level = "low"
+
+    durations = [v["duration_min"] for v in search_videos if v.get("duration_min")]
+    avg_duration = round(float(np.mean(durations)), 1) if durations else 0.0
+
+    # 4. Trích xuất cụm từ khóa mở rộng & từ khóa đồng xuất hiện trong tiêu đề Top kết quả
+    kw_tokens = set(re.findall(r"\b[\wÀ-ỹ]{2,}\b", kw_lower))
+    term_stats = defaultdict(lambda: {"count": 0, "views_sum": 0})
+
+    for v in search_videos:
+        tokens = [
+            t for t in re.findall(r"\b[\wÀ-ỹ]{3,}\b", v["title"].lower())
+            if t not in STOPWORDS and not t.isdigit()
+        ]
+        seen_in_title = set()
+        # Bigrams (cụm 2 từ có nghĩa)
+        for i in range(len(tokens) - 1):
+            bg = f"{tokens[i]} {tokens[i + 1]}"
+            if bg != kw_lower and bg not in seen_in_title:
+                seen_in_title.add(bg)
+                term_stats[bg]["count"] += 1
+                term_stats[bg]["views_sum"] += v["views"]
+        # Unigrams (từ đơn nổi bật ngoài từ gốc)
+        for t in tokens:
+            if t not in kw_tokens and t not in seen_in_title:
+                seen_in_title.add(t)
+                term_stats[t]["count"] += 1
+                term_stats[t]["views_sum"] += v["views"]
+
+    related_terms = []
+    for term, st_obj in term_stats.items():
+        if st_obj["count"] >= 2:
+            related_terms.append({
+                "term": term,
+                "count": st_obj["count"],
+                "avg_views": int(round(st_obj["views_sum"] / st_obj["count"])),
+                "suggested_query": term if kw_lower in term else f"{kw_clean} {term}",
+            })
+    related_terms.sort(key=lambda x: (x["count"], x["avg_views"]), reverse=True)
+    related_terms = related_terms[:14]
+
+    # 5. Top kênh thống trị từ khóa này
+    ch_map = defaultdict(lambda: {
+        "channel_name": "",
+        "channel_url": "",
+        "is_verified": False,
+        "video_count": 0,
+        "total_views": 0,
+    })
+    for v in search_videos:
+        cname = v["channel_name"]
+        c_item = ch_map[cname]
+        c_item["channel_name"] = cname
+        c_item["channel_url"] = v.get("channel_url") or ""
+        c_item["is_verified"] = c_item["is_verified"] or bool(v.get("channel_is_verified"))
+        c_item["video_count"] += 1
+        c_item["total_views"] += v["views"]
+
+    top_channels = sorted(
+        ch_map.values(),
+        key=lambda c: (c["video_count"], c["total_views"]),
+        reverse=True,
+    )[:8]
+
+    return {
+        "keyword": kw_clean,
+        "overall_score": overall_score,
+        "demand_score": demand_score,
+        "competition_score": competition_score,
+        "verdict": verdict,
+        "verdict_level": verdict_level,
+        "stats": {
+            "video_count": total_vids,
+            "avg_views": int(round(avg_views)),
+            "median_views": int(round(median_views)),
+            "max_views": int(round(max_views)),
+            "verified_ratio": int(round(verified_ratio * 100)),
+            "exact_title_ratio": int(round(exact_title_ratio * 100)),
+            "avg_duration_min": avg_duration,
+        },
+        "autocomplete": autocomplete_suggestions,
+        "related_terms": related_terms,
+        "top_channels": top_channels,
+        "videos": search_videos,
+    }

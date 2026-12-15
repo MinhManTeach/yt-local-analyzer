@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>vidIQ Local Studio — Outlier, VPH & Keyword Inspector</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row">
+
+  <!-- Sidebar Navigation (vidIQ Studio Left Rail) -->
+  <aside id="sidebar" class="w-full lg:w-64 lg:min-h-screen bg-[#0d1320] border-b lg:border-b-0 lg:border-r border-[#1f2a40] flex flex-col shrink-0">
+    <div class="h-16 px-4 flex items-center justify-between border-b border-[#1f2a40]">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-[#0066ff] flex items-center justify-center text-white font-bold text-sm tracking-tight">
+          vIQ
+        </div>
+        <div>
+          <div class="text-sm font-bold text-slate-100 leading-tight">Creator Studio</div>
+          <div class="text-[11px] text-slate-400">Local YouTube Intelligence</div>
+        </div>
+      </div>
+      <button id="mobileMenuBtn" aria-label="Mở menu điều hướng" class="lg:hidden p-2 rounded-md text-slate-300 hover:bg-[#172033]">
+        <i data-lucide="menu" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <nav id="navContainer" class="hidden lg:flex flex-col flex-1 p-3 gap-1">
+      <div class="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        Nghiên cứu & Đột phá
+      </div>
+      <button class="nav-btn active" data-view="outliers">
+        <i data-lucide="flame" class="w-4 h-4 shrink-0"></i>
+        <span>Outliers & Đối thủ</span>
+      </button>
+      <button class="nav-btn" data-view="keywords">
+        <i data-lucide="compass" class="w-4 h-4 shrink-0"></i>
+        <span>Keyword Inspector</span>
+        <span class="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30">MỚI</span>
+      </button>
+      <button class="nav-btn" data-view="niche-kw">
+        <i data-lucide="hash" class="w-4 h-4 shrink-0"></i>
+        <span>Từ khóa Ngách Outlier</span>
+      </button>
+
+      <div class="px-2.5 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        Trí tuệ Nhân tạo & VPH
+      </div>
+      <button class="nav-btn" data-view="ai">
+        <i data-lucide="sparkles" class="w-4 h-4 shrink-0"></i>
+        <span>AI Coach & Vision</span>
+      </button>
+      <button class="nav-btn" data-view="channels">
+        <i data-lucide="activity" class="w-4 h-4 shrink-0"></i>
+        <span>Kênh, Auto-VPH & Lịch sử</span>
+      </button>
+
+      <div class="mt-auto pt-4 border-t border-[#1f2a40] space-y-2">
+        <div id="sidebarSchedCard" class="p-2.5 rounded-lg bg-[#111726] border border-[#1f2a40] text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400 font-medium">Auto-Scheduler</span>
+            <span id="schedDot" class="inline-flex items-center gap-1 text-[11px] text-slate-400">
+              <span class="w-2 h-2 rounded-full bg-slate-500"></span> Tắt
+            </span>
+          </div>
+          <div id="schedSubtext" class="mt-1 text-[11px] text-slate-500 truncate">
+            Bấm mục Kênh & Auto-VPH để bật
+          </div>
+        </div>
+      </div>
+    </nav>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Top Header -->
+    <header class="h-16 px-4 lg:px-6 bg-[#0d1320]/90 backdrop-blur border-b border-[#1f2a40] flex items-center justify-between gap-3 sticky top-0 z-20">
+      <div class="min-w-0">
+        <h1 id="pageTitle" class="text-base lg:text-lg font-semibold text-slate-100 truncate">
+          Outliers & Phân tích Đối thủ
+        </h1>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="quickAddChannelBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+          <i data-lucide="plus" class="w-3.5 h-3.5 text-blue-400"></i>
+          <span class="hidden sm:inline">Thêm kênh</span>
+        </button>
+
+        <button id="quickRefreshBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <span class="hidden sm:inline">Quét VPH ngay</span>
+        </button>
+
+        <button id="openAiConfigBtn" class="px-3 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-medium text-white flex items-center gap-1.5 transition">
+          <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+          <span>Cấu hình AI</span>
+          <span id="apiKeyStatusBadge" class="w-2 h-2 rounded-full bg-amber-300" title="Trạng thái API Key"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="flex-1 p-4 lg:p-6 space-y-6 max-w-[1440px] w-full mx-auto">
+
+      <!-- ================================================================
+           VIEW 1: OUTLIERS & COMPETITOR DASHBOARD
+      ================================================================= -->
+      <section id="view-outliers" class="space-y-5">
+        <!-- 4 KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div class="panel p-4">
+            <div class="flex items-center justify-between text-xs text-slate-400">
+              <span>Tổng video hiển thị</span>
+              <i data-lucide="video" class="w-4 h-4 text-blue-400"></i>
+            </div>
+            <div id="kpiTotalVideos" class="mt-2 text-2xl font-bold text-slate-100 font-mono-num">0</div>
+            <div id="kpiChannelCount" class="mt-1 text-[11px] text-slate-500">0 kênh đang theo dõi</div>
+          </div>
+
+          <div class="panel p-4">
+            <div class="flex items-center justify-between text-xs text-slate-400">
+              <span>Đỉnh Outlier Score</span>
+              <i data-lucide="trending-up" class="w-4 h-4 text-emerald-400"></i>
+            </div>
+            <div id="kpiMaxOutlier" class="mt-2 text-2xl font-bold text-emerald-400 font-mono-num">0.00x</div>
+            <div class="mt-1 text-[11px] text-slate-500">So với trung vị riêng từng kênh</div>
+          </div>
+
+          <div class="panel p-4">
+            <div class="flex items-center justify-between text-xs text-slate-400">
+              <span>VPH Cao Nhất</span>
+              <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>
+            </div>
+            <div id="kpiMaxVph" class="mt-2 text-2xl font-bold text-amber-400 font-mono-num">0/h</div>
+            <div class="mt-1 text-[11px] text-slate-500">Tốc độ tăng lượt xem mỗi giờ</div>
+          </div>
+
+          <div class="panel p-4">
+            <div class="flex items-center justify-between text-xs text-slate-400">
+              <span>Trung vị View (Median)</span>
+              <i data-lucide="bar-chart-3" class="w-4 h-4 text-cyan-400"></i>
+            </div>
+            <div id="kpiMedianViews" class="mt-2 text-2xl font-bold text-slate-100 font-mono-num">0</div>
+            <div class="mt-1 text-[11px] text-slate-500">Mốc chuẩn đánh giá đột biến</div>
+          </div>
+        </div>
+
+        <!-- Filter & Display Toolbar -->
+        <div class="panel p-3.5 flex flex-col lg:flex-row lg:items-center gap-3">
+          <div class="flex-1 relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="filterSearchInput" type="search" aria-label="Tìm kiếm tiêu đề video" placeholder="Tìm tiêu đề video hoặc tên kênh..."
+              class="w-full pl-9 pr-3 py-2 rounded-md bg-[#0b101b] border border-[#1f2a40] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <select id="filterChannelSelect" aria-label="Lọc theo kênh"
+              class="px-3 py-2 rounded-md bg-[#0b101b] border border-[#1f2a40] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
+              <option value="ALL">Tất cả kênh</option>
+            </select>
+
+            <select id="filterMinOutlier" aria-label="Ngưỡng Outlier tối thiểu"
+              class="px-3 py-2 rounded-md bg-[#0b101b] border border-[#1f2a40] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
+              <option value="0">Tất cả (≥ 0x)</option>
+              <option value="1" selected>Outlier ≥ 1.0x</option>
+              <option value="1.5">Đột phá ≥ 1.5x</option>
+              <option value="2">Bùng nổ ≥ 2.0x</option>
+              <option value="3">Siêu Outlier ≥ 3.0x</option>
+              <option value="5">Viral ≥ 5.0x</option>
+            </select>
+
+            <select id="filterSortSelect" aria-label="Sắp xếp theo"
+              class="px-3 py-2 rounded-md bg-[#0b101b] border border-[#1f2a40] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
+              <option value="outlier">Outlier Score (Cao → Thấp)</option>
+              <option value="vph">Views Per Hour (VPH)</option>
+              <option value="views">Tổng lượt xem</option>
+            </select>
+
+            <div class="inline-flex rounded-md bg-[#0b101b] border border-[#1f2a40] p-0.5">
+              <button id="modeGridBtn" class="px-2.5 py-1.5 rounded text-xs font-medium bg-[#172033] text-white flex items-center gap-1" title="Chế độ lưới Thumbnail kiểu vidIQ">
+                <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i> Lưới
+              </button>
+              <button id="modeTableBtn" class="px-2.5 py-1.5 rounded text-xs font-medium text-slate-400 hover:text-slate-200 flex items-center gap-1" title="Chế độ bảng dữ liệu chi tiết">
+                <i data-lucide="table-2" class="w-3.5 h-3.5"></i> Bảng
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Outliers Content Area -->
+        <div id="outliersEmptyState" class="hidden panel p-12 text-center">
+          <div class="w-12 h-12 rounded-full bg-blue-500/10 border border-blue-500/20 flex items-center justify-center mx-auto text-blue-400">
+            <i data-lucide="radar" class="w-6 h-6"></i>
+          </div>
+          <h2 class="mt-3 text-base font-semibold text-slate-100">Chưa có video nào để hiển thị</h2>
+          <p class="mt-1 text-sm text-slate-400 max-w-md mx-auto">
+            Hãy thêm một kênh đối thủ (VD: <code class="text-blue-400">@Kurzgesagt</code>, <code class="text-blue-400">@Veritasium</code>, <code class="text-blue-400">@AstrumSpace</code>) hoặc hạ thấp bộ lọc Outlier Score.
+          </p>
+          <button id="emptyAddChannelCta" class="mt-4 px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-medium text-white">
+            + Thêm kênh đối thủ đầu tiên
+          </button>
+        </div>
+
+        <div id="outliersGridContainer" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+
+        <div id="outliersTableContainer" class="hidden panel overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="border-b border-[#1f2a40] bg-[#0d1320] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <th class="py-3 px-4">Video</th>
+                  <th class="py-3 px-3">Kênh</th>
+                  <th class="py-3 px-3 text-right">Outlier</th>
+                  <th class="py-3 px-3 text-right">Lượt xem</th>
+                  <th class="py-3 px-3 text-right">VPH</th>
+                  <th class="py-3 px-3 text-right">Phút</th>
+                  <th class="py-3 px-4 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="outliersTableBody" class="divide-y divide-[#1f2a40]"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 2: KEYWORD INSPECTOR (vidIQ Flagship Feature)
+      ================================================================= -->
+      <section id="view-keywords" class="hidden space-y-5">
+        <div class="panel p-5">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-base font-semibold text-slate-100">Keyword Inspector — Chấm điểm Cơ hội Từ khóa YouTube</h2>
+              <p class="text-xs text-slate-400">Quét trực tiếp trang đầu YouTube & Autocomplete để đo lường Tiềm năng Lượt xem so với Độ cạnh tranh (0–100).</p>
+            </div>
+            <label class="inline-flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none">
+              <input id="kwForceRefreshCheck" type="checkbox" class="rounded bg-[#0b101b] border-[#2d3c59] text-blue-500 focus:ring-0" />
+              <span>Quét mới trực tiếp (bỏ qua Cache)</span>
+            </label>
+          </div>
+
+          <form id="kwSearchForm" class="flex flex-col sm:flex-row gap-2.5">
+            <div class="flex-1 relative">
+              <i data-lucide="compass" class="w-4 h-4 text-blue-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="kwSearchInput" type="text" required placeholder="Nhập từ khóa hoặc chủ đề ngách (VD: black hole, james webb, hố đen vũ trụ, fermi paradox...)"
+                class="w-full pl-10 pr-4 py-2.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+            </div>
+            <button id="kwSearchBtn" type="submit"
+              class="px-5 py-2.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-semibold text-white flex items-center justify-center gap-2 transition shrink-0">
+              <i data-lucide="search" class="w-4 h-4"></i>
+              <span>Phân tích Từ khóa</span>
+            </button>
+          </form>
+
+          <!-- Recent Cached Searches -->
+          <div id="kwRecentBar" class="mt-3.5 flex flex-wrap items-center gap-1.5 text-xs"></div>
+        </div>
+
+        <!-- Loading Skeleton for Keyword Inspector -->
+        <div id="kwLoadingSkeleton" class="hidden space-y-4" aria-busy="true">
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="panel p-5 h-48 skeleton"></div>
+            <div class="panel p-5 h-48 skeleton"></div>
+            <div class="panel p-5 h-48 skeleton"></div>
+          </div>
+          <div class="panel p-5 h-64 skeleton"></div>
+        </div>
+
+        <!-- Keyword Inspector Result Container -->
+        <div id="kwResultContainer" class="hidden space-y-5">
+          <!-- Top 3 Score Cards (vidIQ Signature Score Layout) -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <!-- Overall Opportunity Gauge -->
+            <div class="panel p-5 lg:col-span-4 flex flex-col items-center justify-center text-center">
+              <div class="text-xs font-medium uppercase tracking-wider text-slate-400">Điểm Cơ Hội Tổng Hợp (Overall)</div>
+              <div class="relative mt-2 w-44 h-24">
+                <svg viewBox="0 0 180 100" class="w-full h-full overflow-visible">
+                  <path d="M 18 90 A 72 72 0 0 1 162 90" fill="none" stroke="#1e2942" stroke-width="14" stroke-linecap="round" />
+                  <path id="kwGaugeArc" class="gauge-arc" d="M 18 90 A 72 72 0 0 1 162 90" fill="none" stroke="#10b981" stroke-width="14" stroke-linecap="round"
+                    stroke-dasharray="226.2" stroke-dashoffset="226.2" />
+                </svg>
+                <div class="absolute inset-x-0 bottom-0 flex flex-col items-center">
+                  <span id="kwOverallScoreNum" class="text-3xl font-bold text-slate-100 font-mono-num">0</span>
+                  <span class="text-[11px] text-slate-500">/ 100</span>
+                </div>
+              </div>
+              <div id="kwVerdictBadge" class="mt-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                --
+              </div>
+            </div>
+
+            <!-- Demand vs Competition Bars -->
+            <div class="panel p-5 lg:col-span-4 flex flex-col justify-between space-y-4">
+              <div>
+                <div class="flex items-center justify-between text-xs mb-1.5">
+                  <span class="text-slate-300 font-medium">Tiềm năng Lượt xem (Search Demand)</span>
+                  <span id="kwDemandNum" class="font-bold font-mono-num text-emerald-400">0/100</span>
+                </div>
+                <div class="w-full h-2.5 rounded-full bg-[#1a2438] overflow-hidden">
+                  <div id="kwDemandBar" class="h-full rounded-full bg-emerald-500 transition-all duration-500" style="width: 0%"></div>
+                </div>
+                <p class="mt-1 text-[11px] text-slate-500">Đo từ quy mô lượt xem thực tế của nhóm video đang đứng trang 1.</p>
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between text-xs mb-1.5">
+                  <span class="text-slate-300 font-medium">Độ cạnh tranh (Competition)</span>
+                  <span id="kwCompNum" class="font-bold font-mono-num text-amber-400">0/100</span>
+                </div>
+                <div class="w-full h-2.5 rounded-full bg-[#1a2438] overflow-hidden">
+                  <div id="kwCompBar" class="h-full rounded-full bg-amber-500 transition-all duration-500" style="width: 0%"></div>
+                </div>
+                <p class="mt-1 text-[11px] text-slate-500">Càng thấp càng dễ lọt Top (tính theo mật độ kênh lớn tích xanh & khớp tiêu đề).</p>
+              </div>
+            </div>
+
+            <!-- 4 Real Market Benchmarks -->
+            <div class="panel p-5 lg:col-span-4 grid grid-cols-2 gap-3">
+              <div class="panel-elevated p-3">
+                <div class="text-[11px] text-slate-400">Trung vị View Top đầu</div>
+                <div id="kwStatMedianViews" class="mt-1 text-lg font-bold text-slate-100 font-mono-num">0</div>
+              </div>
+              <div class="panel-elevated p-3">
+                <div class="text-[11px] text-slate-400">Video Đỉnh Nhất</div>
+                <div id="kwStatMaxViews" class="mt-1 text-lg font-bold text-blue-400 font-mono-num">0</div>
+              </div>
+              <div class="panel-elevated p-3">
+                <div class="text-[11px] text-slate-400">Kênh Tích Xanh</div>
+                <div id="kwStatVerified" class="mt-1 text-lg font-bold text-slate-100 font-mono-num">0%</div>
+              </div>
+              <div class="panel-elevated p-3">
+                <div class="text-[11px] text-slate-400">Thời lượng TB</div>
+                <div id="kwStatDuration" class="mt-1 text-lg font-bold text-slate-100 font-mono-num">0p</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Related Keywords & Autocomplete + Dominating Channels -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <!-- Autocomplete & Matching Terms -->
+            <div class="panel p-4 lg:col-span-7 space-y-4">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                  <i data-lucide="sparkles" class="w-4 h-4 text-blue-400"></i>
+                  <span>Gợi ý Tìm kiếm Thực tế từ YouTube (Autocomplete)</span>
+                </h3>
+                <div id="kwAutocompleteList" class="mt-2.5 flex flex-wrap gap-2"></div>
+              </div>
+
+              <div class="pt-3 border-t border-[#1f2a40]">
+                <h3 class="text-sm font-semibold text-slate-100 mb-2.5">Cụm từ Mở rộng Kéo View Cao trong Top Kết Quả</h3>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs">
+                    <thead>
+                      <tr class="text-slate-400 border-b border-[#1f2a40]">
+                        <th class="py-2 pr-2">Cụm từ / Ngách con</th>
+                        <th class="py-2 px-2 text-right">Số video</th>
+                        <th class="py-2 px-2 text-right">View TB</th>
+                        <th class="py-2 pl-2 text-right">Soi sâu</th>
+                      </tr>
+                    </thead>
+                    <tbody id="kwRelatedTableBody" class="divide-y divide-[#1f2a40]/60"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Top Channels Dominating This Keyword -->
+            <div class="panel p-4 lg:col-span-5">
+              <h3 class="text-sm font-semibold text-slate-100 mb-2.5 flex items-center gap-2">
+                <i data-lucide="award" class="w-4 h-4 text-amber-400"></i>
+                <span>Kênh Đang Thống Trị Từ Khóa Này</span>
+              </h3>
+              <div id="kwTopChannelsList" class="space-y-2"></div>
+            </div>
+          </div>
+
+          <!-- Top Ranking Videos for Keyword -->
+          <div class="panel overflow-hidden">
+            <div class="px-4 py-3 border-b border-[#1f2a40] flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-slate-100">Top Video Đang Xếp Hạng Cao Nhất Cho Từ Khóa</h3>
+              <span id="kwVideoCountLabel" class="text-xs text-slate-400">0 video</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead>
+                  <tr class="border-b border-[#1f2a40] bg-[#0d1320] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <th class="py-2.5 px-4">#</th>
+                    <th class="py-2.5 px-3">Video</th>
+                    <th class="py-2.5 px-3">Kênh</th>
+                    <th class="py-2.5 px-3 text-right">Lượt xem</th>
+                    <th class="py-2.5 px-3 text-right">Phút</th>
+                    <th class="py-2.5 px-4 text-right">AI Coach</th>
+                  </tr>
+                </thead>
+                <tbody id="kwVideosTableBody" class="divide-y divide-[#1f2a40]"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 3: COMPETITOR RISING KEYWORDS
+      ================================================================= -->
+      <section id="view-niche-kw" class="hidden space-y-5">
+        <div class="panel p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base font-semibold text-slate-100">Top 15 Từ Khóa Lặp Lại Nhiều Nhất Trong Nhóm Video Outlier</h2>
+              <p class="text-xs text-slate-400">Trích xuất từ tiêu đề các video đạt Outlier cao của dàn kênh đối thủ bạn đang theo dõi. Bấm "Chấm điểm" để kiểm tra độ cạnh tranh trên toàn YouTube.</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div class="lg:col-span-7 panel-elevated p-4 min-h-[360px]">
+              <canvas id="nicheKwChart"></canvas>
+            </div>
+            <div class="lg:col-span-5 panel-elevated overflow-hidden">
+              <table class="w-full text-left text-sm">
+                <thead>
+                  <tr class="border-b border-[#1f2a40] bg-[#0d1320] text-xs text-slate-400">
+                    <th class="py-2.5 px-4">Từ khóa</th>
+                    <th class="py-2.5 px-3 text-right">Tần suất</th>
+                    <th class="py-2.5 px-4 text-right">Kiểm tra Ngách</th>
+                  </tr>
+                </thead>
+                <tbody id="nicheKwTableBody" class="divide-y divide-[#1f2a40]"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 4: AI COACH — HOOK BREAKDOWN & THUMBNAIL VISION
+      ================================================================= -->
+      <section id="view-ai" class="hidden space-y-5">
+        <div class="panel p-5 space-y-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-slate-100">AI Content Coach & Gemini Vision Thumbnail Scorer</h2>
+              <p class="text-xs text-slate-400">Bóc tách kịch bản Hook 30s đầu, đề xuất 5 tiêu đề CTR cao & chấm điểm thiết kế Thumbnail (tự động lưu SQLite Cache).</p>
+            </div>
+            <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+              <input id="aiForceRefreshCheck" type="checkbox" class="rounded bg-[#0b101b] border-[#2d3c59] text-blue-500 focus:ring-0" />
+              <span>Bỏ qua Cache (gọi lại Gemini mới)</span>
+            </label>
+          </div>
+
+          <!-- Video Selector -->
+          <div>
+            <label for="aiVideoSelect" class="block text-xs font-medium text-slate-400 mb-1.5">Chọn video Outlier cần mổ xẻ:</label>
+            <select id="aiVideoSelect" class="w-full px-3.5 py-2.5 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100 focus:border-blue-500 focus:outline-none">
+              <option value="">-- Chưa có video --</option>
+            </select>
+          </div>
+
+          <!-- Selected Video Preview & Action Controls -->
+          <div id="aiSelectedCard" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2">
+            <div class="lg:col-span-4">
+              <div class="rounded-lg overflow-hidden border border-[#1f2a40] bg-[#0b101b] aspect-video">
+                <img id="aiThumbImg" src="" alt="Video Thumbnail" class="w-full h-full object-cover" />
+              </div>
+            </div>
+
+            <div class="lg:col-span-8 flex flex-col justify-between space-y-3">
+              <div>
+                <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                  <span id="aiOutlierBadge" class="px-2 py-0.5 rounded text-xs font-semibold font-mono-num badge-outlier-mega">1.00x</span>
+                  <span id="aiViewsBadge" class="text-xs text-slate-400 font-mono-num">0 views</span>
+                  <span id="aiChannelBadge" class="text-xs text-blue-400 font-medium"></span>
+                  <span id="aiCacheStatusTag" class="hidden px-2 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Đã lưu SQLite Cache</span>
+                </div>
+                <a id="aiVideoTitleLink" href="#" target="_blank" rel="noopener" class="text-base font-semibold text-slate-100 hover:text-blue-400 transition line-clamp-2"></a>
+              </div>
+
+              <div class="space-y-3">
+                <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+                  <span class="text-slate-400">Ngôn ngữ phụ đề ưu tiên:</span>
+                  <label class="inline-flex items-center gap-1.5"><input type="checkbox" class="ai-lang-cb rounded bg-[#0b101b]" value="vi" checked /> Tiếng Việt (vi)</label>
+                  <label class="inline-flex items-center gap-1.5"><input type="checkbox" class="ai-lang-cb rounded bg-[#0b101b]" value="en" checked /> Tiếng Anh (en)</label>
+                  <label class="inline-flex items-center gap-1.5"><input type="checkbox" class="ai-lang-cb rounded bg-[#0b101b]" value="en-US" /> en-US</label>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button id="runHookAiBtn" class="px-4 py-2.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-semibold text-white flex items-center justify-center gap-2 transition">
+                    <i data-lucide="file-text" class="w-4 h-4"></i>
+                    <span>Phân tích Hook & Gợi ý 5 Tiêu đề</span>
+                  </button>
+                  <button id="runThumbAiBtn" class="px-4 py-2.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#2d3c59] text-sm font-semibold text-slate-100 flex items-center justify-center gap-2 transition">
+                    <i data-lucide="eye" class="w-4 h-4 text-cyan-400"></i>
+                    <span>Chấm điểm Thumbnail (Vision)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Transcript Collapsible -->
+        <details id="aiTranscriptBox" class="hidden panel p-4">
+          <summary class="text-xs font-semibold text-slate-300 cursor-pointer select-none">
+            Xem đoạn mở đầu Transcript đã trích xuất (2.500 ký tự đầu)
+          </summary>
+          <p id="aiTranscriptText" class="mt-3 text-xs text-slate-400 leading-relaxed whitespace-pre-wrap font-mono"></p>
+        </details>
+
+        <!-- AI Results Grid -->
+        <div id="aiOutputsGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div id="aiHookResultCard" class="hidden panel p-5">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-[#1f2a40]">
+              <h3 class="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                <i data-lucide="sparkles" class="w-4 h-4 text-blue-400"></i>
+                <span>Phân tích Hook & 5 Tiêu đề Đề xuất</span>
+              </h3>
+            </div>
+            <div id="aiHookMarkdown" class="ai-markdown"></div>
+          </div>
+
+          <div id="aiThumbResultCard" class="hidden panel p-5">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-[#1f2a40]">
+              <h3 class="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                <i data-lucide="scan-eye" class="w-4 h-4 text-cyan-400"></i>
+                <span>Bảng Chấm Điểm Thumbnail (Gemini Vision)</span>
+              </h3>
+            </div>
+            <div id="aiThumbMarkdown" class="ai-markdown"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 5: CHANNELS, AUTO-SCHEDULER & VPH HISTORY CHARTS
+      ================================================================= -->
+      <section id="view-channels" class="hidden space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <!-- Add & Manage Tracked Channels -->
+          <div class="panel p-5 lg:col-span-7 space-y-4">
+            <h2 class="text-base font-semibold text-slate-100">Quản lý Kênh Đối thủ Đang Theo Dõi</h2>
+            <form id="addChannelForm" class="flex flex-col sm:flex-row gap-2.5">
+              <input id="channelUrlInput" type="text" required placeholder="Nhập @handle hoặc URL kênh (VD: @Kurzgesagt, @AstrumSpace)"
+                class="flex-1 px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+              <select id="channelMaxVideos" aria-label="Số lượng video cần quét"
+                class="px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-200">
+                <option value="20">20 video gần nhất</option>
+                <option value="40" selected>40 video gần nhất</option>
+                <option value="60">60 video gần nhất</option>
+                <option value="100">100 video gần nhất</option>
+              </select>
+              <button id="submitAddChannelBtn" type="submit" class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-semibold text-white shrink-0">
+                Quét & Lưu Kênh
+              </button>
+            </form>
+
+            <div id="trackedChannelsList" class="divide-y divide-[#1f2a40] border border-[#1f2a40] rounded-lg overflow-hidden"></div>
+          </div>
+
+          <!-- Auto-Scheduler Panel -->
+          <div class="panel p-5 lg:col-span-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="text-base font-semibold text-slate-100">Auto-Scheduler (Tự động đo VPH)</h2>
+                <p class="text-xs text-slate-400">Chạy ngầm tự động quét lại các kênh để vẽ biểu đồ VPH liên tục.</p>
+              </div>
+              <span id="schedPanelStatusBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-400">Đang tắt</span>
+            </div>
+
+            <div class="flex items-end gap-2.5">
+              <div class="flex-1">
+                <label for="schedIntervalInput" class="block text-xs text-slate-400 mb-1">Chu kỳ tự động quét (phút)</label>
+                <input id="schedIntervalInput" type="number" min="15" max="720" step="15" value="60"
+                  class="w-full px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100 font-mono-num" />
+              </div>
+              <button id="toggleSchedulerBtn" class="px-4 py-2 rounded-md bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white">
+                Bật Auto-Scheduler
+              </button>
+            </div>
+
+            <div id="schedNextRunBox" class="text-xs text-slate-400"></div>
+
+            <div class="pt-3 border-t border-[#1f2a40]">
+              <div class="text-xs font-semibold text-slate-300 mb-2">Nhật ký các lần quét gần nhất</div>
+              <div id="schedRunsHistory" class="space-y-1.5 text-xs text-slate-400"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- VPH Historical Line Charts -->
+        <div class="panel p-5 space-y-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-slate-100">Biểu đồ Lịch sử Tăng trưởng VPH & Lượt xem</h2>
+              <p class="text-xs text-slate-400">Theo dõi tốc độ cắn đề xuất của từng video qua các mốc Snapshot thời gian thực.</p>
+            </div>
+            <select id="vphHistoryVideoSelect" aria-label="Chọn video xem biểu đồ VPH"
+              class="md:w-96 px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100">
+              <option value="">-- Chọn video --</option>
+            </select>
+          </div>
+
+          <div id="vphChartNotice" class="hidden p-4 rounded-lg bg-[#0d1320] border border-[#1f2a40] text-xs text-slate-400">
+            Video này hiện mới có 1 mốc quét. Hãy bấm <strong>"Quét VPH ngay"</strong> sau ít phút hoặc bật <strong>Auto-Scheduler</strong> để hệ thống thu thập từ 2 mốc trở lên và vẽ đường cong VPH!
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="panel-elevated p-4 h-72">
+              <canvas id="vphVelocityChart"></canvas>
+            </div>
+            <div class="panel-elevated p-4 h-72">
+              <canvas id="vphViewsChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ================================================================
+       MODAL: GEMINI AI CONFIGURATION
+  ================================================================= -->
+  <div id="aiConfigModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
+    <div class="panel w-full max-w-md p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#1f2a40] pb-3">
+        <h2 id="aiModalTitle" class="text-base font-semibold text-slate-100">Cấu hình Google Gemini AI</h2>
+        <button id="closeAiModalBtn" aria-label="Đóng hộp thoại" class="text-slate-400 hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label for="modalApiKeyInput" class="block text-xs font-medium text-slate-300 mb-1">Gemini API Key</label>
+          <input id="modalApiKeyInput" type="password" placeholder="AIzaSy..."
+            class="w-full px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100" />
+          <p class="mt-1 text-[11px] text-slate-400">
+            Key chỉ lưu cục bộ trên trình duyệt của máy bạn (<code class="text-blue-400">localStorage</code>), tuyệt đối không đẩy lên GitHub. Lấy miễn phí tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-blue-400 underline">Google AI Studio</a>.
+          </p>
+        </div>
+
+        <div>
+          <label for="modalModelSelect" class="block text-xs font-medium text-slate-300 mb-1">Model Gemini</label>
+          <select id="modalModelSelect" class="w-full px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100">
+            <option value="gemini-3.8-flash">gemini-3.8-flash (Khuyên dùng - Nhanh & Thông minh)</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Siêu tốc - Tiết kiệm quota)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="cancelAiModalBtn" class="px-4 py-2 rounded-md bg-[#172033] text-xs font-medium text-slate-300 hover:text-white">Hủy</button>
+        <button id="saveAiConfigBtn" class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white">Lưu cấu hình</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

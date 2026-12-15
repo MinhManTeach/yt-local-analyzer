@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -72,6 +73,19 @@ def init_db():
             videos_saved INTEGER DEFAULT 0,
             status TEXT NOT NULL,
             note TEXT
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS keyword_searches (
+            keyword_norm TEXT PRIMARY KEY,
+            keyword_display TEXT NOT NULL,
+            overall_score INTEGER NOT NULL,
+            demand_score INTEGER NOT NULL,
+            competition_score INTEGER NOT NULL,
+            verdict TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            searched_at TEXT NOT NULL
         )
     """)
 
@@ -274,6 +288,68 @@ def get_recent_scheduler_runs(limit: int = 5) -> List[Dict]:
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT * FROM scheduler_runs ORDER BY id DESC LIMIT ?", (limit,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def save_keyword_search(keyword_display: str, report: Dict):
+    conn = get_connection()
+    cur = conn.cursor()
+    kw_norm = keyword_display.strip().lower()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO keyword_searches (
+            keyword_norm, keyword_display, overall_score, demand_score,
+            competition_score, verdict, payload_json, searched_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(keyword_norm) DO UPDATE SET
+            keyword_display = excluded.keyword_display,
+            overall_score = excluded.overall_score,
+            demand_score = excluded.demand_score,
+            competition_score = excluded.competition_score,
+            verdict = excluded.verdict,
+            payload_json = excluded.payload_json,
+            searched_at = excluded.searched_at
+    """, (
+        kw_norm,
+        keyword_display.strip(),
+        int(report["overall_score"]),
+        int(report["demand_score"]),
+        int(report["competition_score"]),
+        report["verdict"],
+        json.dumps(report, ensure_ascii=False),
+        now,
+    ))
+    conn.commit()
+    conn.close()
+
+
+def get_cached_keyword_search(keyword: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    kw_norm = keyword.strip().lower()
+    cur.execute("SELECT payload_json, searched_at FROM keyword_searches WHERE keyword_norm = ?", (kw_norm,))
+    row = cur.fetchone()
+    conn.close()
+    if not row:
+        return None
+    data = json.loads(row["payload_json"])
+    data["searched_at"] = row["searched_at"]
+    data["from_cache"] = True
+    return data
+
+
+def get_recent_keyword_searches(limit: int = 12) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT keyword_display, overall_score, demand_score, competition_score, verdict, searched_at
+        FROM keyword_searches
+        ORDER BY searched_at DESC
+        LIMIT ?
+    """, (limit,))
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
     return rows

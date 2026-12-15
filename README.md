@@ -1,18 +1,21 @@
-# Local YouTube Outlier & VPH Tracker (vidIQ Alternative)
+# vidIQ Local Studio — YouTube Outlier, VPH & Keyword Inspector
 
-Ứng dụng chạy trực tiếp trên máy cá nhân (Local App) để phân tích kênh YouTube đối thủ, tìm video đột biến (**Outlier Score**), theo dõi tốc độ tăng trưởng lượt xem theo giờ (**VPH**) liên tục và bóc tách **Hook / Tiêu đề / Thumbnail** bằng **Google Gemini AI** (`gemini-3.8-flash`).
+Ứng dụng Web SaaS chạy trực tiếp trên máy cá nhân (**FastAPI + Tailwind CSS + Chart.js + SQLite + Gemini 3.8 Flash**) mô phỏng trọn bộ công cụ phân tích YouTube của **vidIQ** hoàn toàn miễn phí, không giới hạn lượt quét.
 
 ---
 
 ## Tính năng chính
-- **Outlier Score:** Tự động tính `view_count / channel_median_views` cho riêng từng kênh để phát hiện video đột phá bất kể quy mô kênh.
-- **Views Per Hour (VPH) & Biểu đồ lịch sử:** So sánh các mốc snapshot trong SQLite (`ΔViews / ΔHours`) và vẽ biểu đồ đường tăng trưởng VPH / Lượt xem theo thời gian.
-- **Auto-Scheduler chạy ngầm:** Tự động quét lại toàn bộ kênh theo chu kỳ (mặc định 60 phút/lần) ngay trên giao diện Web hoặc chạy độc lập qua CLI (`scheduler.py`).
-- **Từ khóa tiêu đề nổi bật:** Thống kê top 15 từ khóa xuất hiện nhiều nhất trong nhóm video Outlier.
-- **AI Hook, Gợi ý Tiêu đề & Chấm điểm Thumbnail (Gemini Vision):**
-  - Tự động tải phụ đề (`youtube-transcript-api`), bóc tách cấu trúc mở đầu 30s đầu và gợi ý 5 tiêu đề CTR cao.
-  - Tải ảnh Thumbnail gửi thẳng sang Gemini Vision chấm điểm bố cục, tương phản, chữ trên ảnh và đề xuất công thức thiết kế.
-- **SQLite AI Cache:** Lưu toàn bộ kết quả phân tích AI vào SQLite (`yt_tracker.db` ở chế độ WAL) giúp xem lại tức thì không tốn thêm token/lượt gọi API.
+- **Outliers & Đối thủ (vidIQ Outliers Grid / Table):** Tự động tính `view_count / channel_median_views` cho riêng từng kênh để phát hiện video đột phá bất kể quy mô kênh, hỗ trợ lọc nhanh, tìm kiếm tức thì và chuyển đổi Lưới Thumbnail / Bảng chi tiết.
+- **Keyword Inspector (Chấm điểm Từ khóa 0–100):**
+  - Quét trực tiếp trang đầu YouTube Search (`yt-dlp`) kết hợp gợi ý thực tế từ **YouTube Autocomplete**.
+  - Tính điểm **Tiềm năng Lượt xem (Search Demand 0–100)**, **Độ cạnh tranh (Competition 0–100)** và **Điểm Cơ Hội Tổng Hợp (Overall Score 0–100)** kèm đồng hồ đo trực quan.
+  - Bóc tách các **Cụm từ mở rộng kéo View cao**, danh sách **Kênh đang thống trị từ khóa** (theo dõi 1 chạm) và phân tích AI trực tiếp trên bất kỳ video tìm kiếm nào.
+- **Views Per Hour (VPH) & Auto-Scheduler chạy ngầm:** Tự động quét lại toàn bộ kênh theo chu kỳ (mặc định 60 phút/lần) để vẽ biểu đồ đường **VPH & Tổng lượt xem** theo thời gian thực.
+- **Từ khóa Ngách Nổi bật:** Thống kê & vẽ biểu đồ Top 15 từ khóa lặp lại nhiều nhất trong nhóm video Outlier của đối thủ, bấm 1 chạm chuyển sang Keyword Inspector.
+- **AI Content Coach & Gemini Vision Thumbnail (`gemini-3.8-flash`):**
+  - Tải phụ đề (`youtube-transcript-api`), bóc tách cấu trúc Hook 30s đầu và đề xuất 5 tiêu đề CTR cao.
+  - Tải ảnh Thumbnail gửi sang **Gemini Vision** chấm điểm bố cục, tương phản, chữ trên ảnh và công thức tái tạo.
+  - **SQLite Cache (chế độ WAL):** Lưu toàn bộ kết quả AI & lịch sử nghiên cứu từ khóa vào `yt_tracker.db`, xem lại tức thì không tốn thêm token.
 
 ---
 
@@ -23,32 +26,28 @@ git clone https://github.com/MinhManTeach/yt-local-analyzer.git
 cd yt-local-analyzer
 python -m venv venv
 .\venv\Scripts\pip install -r requirements.txt
-.\venv\Scripts\streamlit run app.py
+.\venv\Scripts\python server.py
 ```
 
-Sau khi chạy, mở trình duyệt tại địa chỉ: `http://localhost:8501`
+Sau khi chạy, mở trình duyệt tại địa chỉ: **`http://localhost:8000`**
 
-### (Tùy chọn) Chạy Auto-Scheduler độc lập bằng dòng lệnh
-Ngoài nút **Bật Auto-Scheduler** ngay trên thanh Sidebar của giao diện web, bạn có thể chạy ngầm riêng bằng CLI:
-
-```powershell
-# Tự động quét lại tất cả kênh mỗi 60 phút
-.\venv\Scripts\python scheduler.py --interval 60 --max-videos 40
-
-# Hoặc chỉ quét 1 lần rồi thoát (dùng cho Windows Task Scheduler / Cron)
-.\venv\Scripts\python scheduler.py --once
-```
+*(Tùy chọn: Bản giao diện Streamlit cũ vẫn được giữ lại tại `app.py` nếu muốn chạy bằng `.\venv\Scripts\streamlit run app.py`)*
 
 ---
 
 ## Cấu trúc thư mục
 ```text
 yt-local-analyzer/
-├── requirements.txt   # Danh sách thư viện Python
-├── database.py        # Quản lý SQLite (channels, videos, view_snapshots, ai_analyses, scheduler_runs)
-├── scraper.py         # Quét nhanh metadata kênh bằng yt-dlp (chế độ extract_flat)
-├── analytics.py       # Tính Outlier Score, VPH, chuỗi thời gian và trích xuất từ khóa
+├── server.py          # FastAPI REST Backend & Static Web Server (Cổng 8000)
+├── static/
+│   ├── index.html     # Giao diện Web SaaS đa phân hệ kiểu vidIQ Studio
+│   ├── styles.css     # Hệ thống màu sắc Dark Slate, Badge & Markdown Typography
+│   └── app.js         # Logic điều hướng SPA, Chart.js, SVG Gauge & gọi REST API
+├── database.py        # Quản lý SQLite WAL (channels, videos, view_snapshots, ai_analyses, keyword_searches)
+├── scraper.py         # Quét nhanh kênh, YouTube Search & YouTube Autocomplete bằng yt-dlp
+├── analytics.py       # Tính Outlier Score, VPH, Chuỗi thời gian & Chấm điểm Keyword Inspector
 ├── ai_analyzer.py     # Lấy Transcript & gọi Gemini 3.8 Flash phân tích Hook / Thumbnail Vision
 ├── scheduler.py       # Bộ lập lịch tự động quét VPH chạy ngầm (Thread + CLI)
-└── app.py             # Giao diện điều khiển Streamlit (5 Tabs)
+├── app.py             # Giao diện Streamlit dự phòng
+└── requirements.txt   # Danh sách thư viện Python
 ```
