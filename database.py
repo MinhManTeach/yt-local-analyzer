@@ -89,6 +89,23 @@ def init_db():
         )
     """)
 
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS daily_ideas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            prediction TEXT NOT NULL,
+            score INTEGER NOT NULL,
+            hook_angle TEXT,
+            thumbnail_concept TEXT,
+            inspired_by TEXT,
+            status TEXT NOT NULL DEFAULT 'new',
+            blueprint_md TEXT,
+            seo_tags TEXT,
+            model_name TEXT,
+            created_at TEXT NOT NULL
+        )
+    """)
+
     cur.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_video ON view_snapshots(video_id, scraped_at)")
     conn.commit()
     conn.close()
@@ -353,3 +370,91 @@ def get_recent_keyword_searches(limit: int = 12) -> List[Dict]:
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
     return rows
+
+
+def insert_daily_ideas(ideas: List[Dict], model_name: str = "") -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    inserted_ids = []
+    for item in ideas:
+        cur.execute("""
+            INSERT INTO daily_ideas (
+                title, prediction, score, hook_angle, thumbnail_concept,
+                inspired_by, status, model_name, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'new', ?, ?)
+        """, (
+            str(item.get("title", "")).strip(),
+            str(item.get("prediction", "High")).strip(),
+            int(item.get("score", 80)),
+            str(item.get("hook_angle", "")).strip(),
+            str(item.get("thumbnail_concept", "")).strip(),
+            str(item.get("inspired_by", "")).strip(),
+            model_name,
+            now,
+        ))
+        inserted_ids.append(cur.lastrowid)
+    conn.commit()
+
+    if not inserted_ids:
+        conn.close()
+        return []
+
+    placeholders = ",".join("?" for _ in inserted_ids)
+    cur.execute(f"SELECT * FROM daily_ideas WHERE id IN ({placeholders}) ORDER BY score DESC, id DESC", inserted_ids)
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_daily_ideas(status: Optional[str] = None, limit: int = 80) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    if status and status != "all":
+        cur.execute(
+            "SELECT * FROM daily_ideas WHERE status = ? ORDER BY id DESC LIMIT ?",
+            (status, limit),
+        )
+    else:
+        cur.execute("SELECT * FROM daily_ideas ORDER BY id DESC LIMIT ?", (limit,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_daily_idea_by_id(idea_id: int) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM daily_ideas WHERE id = ?", (idea_id,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def update_daily_idea_status(idea_id: int, status: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE daily_ideas SET status = ? WHERE id = ?", (status, idea_id))
+    conn.commit()
+    conn.close()
+
+
+def save_daily_idea_blueprint(idea_id: int, blueprint_md: str, seo_tags: str, model_name: str = ""):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        UPDATE daily_ideas
+        SET blueprint_md = ?, seo_tags = ?, model_name = COALESCE(NULLIF(?, ''), model_name)
+        WHERE id = ?
+    """, (blueprint_md, seo_tags, model_name, idea_id))
+    conn.commit()
+    conn.close()
+
+
+def delete_daily_idea(idea_id: int):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM daily_ideas WHERE id = ?", (idea_id,))
+    conn.commit()
+    conn.close()

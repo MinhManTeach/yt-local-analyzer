@@ -10,6 +10,10 @@
   - Quét trực tiếp trang đầu YouTube Search (`yt-dlp`) kết hợp gợi ý thực tế từ **YouTube Autocomplete**.
   - Tính điểm **Tiềm năng Lượt xem (Search Demand 0–100)**, **Độ cạnh tranh (Competition 0–100)** và **Điểm Cơ Hội Tổng Hợp (Overall Score 0–100)** kèm đồng hồ đo trực quan.
   - Bóc tách các **Cụm từ mở rộng kéo View cao**, danh sách **Kênh đang thống trị từ khóa** (theo dõi 1 chạm) và phân tích AI trực tiếp trên bất kỳ video tìm kiếm nào.
+- **Daily Ideas & AI Kịch bản / SEO (Giống vidIQ Daily Ideas):**
+  - Tự động tổng hợp các video Outlier mạnh nhất của đối thủ + từ khóa đang lên để đề xuất danh sách ý tưởng mới kèm nhãn dự đoán lượt xem (**Very High / High / Medium**).
+  - Quản lý kho ý tưởng theo 3 tab **Ý tưởng mới / Đã lưu / Đã ẩn** lưu trực tiếp trong SQLite.
+  - Bấm 1 chạm **Viết Kịch bản & SEO** để triển khai lời thoại Hook 45s đầu từng câu chữ, dàn ý giữ chân người xem (Retention Outline), mô tả chuẩn SEO và bộ **18 Tags copy-1-chạm**.
 - **Views Per Hour (VPH) & Auto-Scheduler chạy ngầm:** Tự động quét lại toàn bộ kênh theo chu kỳ (mặc định 60 phút/lần) để vẽ biểu đồ đường **VPH & Tổng lượt xem** theo thời gian thực.
 - **Từ khóa Ngách Nổi bật:** Thống kê & vẽ biểu đồ Top 15 từ khóa lặp lại nhiều nhất trong nhóm video Outlier của đối thủ, bấm 1 chạm chuyển sang Keyword Inspector.
 - **AI Content Coach & Gemini Vision Thumbnail (`gemini-3.8-flash`):**

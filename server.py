@@ -81,6 +81,25 @@ class ThumbnailAnalyzeRequest(BaseModel):
     force_refresh: bool = False
 
 
+class GenerateIdeasRequest(BaseModel):
+    niche_focus: str = ""
+    output_lang: str = "Tiếng Việt"
+    count: int = 8
+    channel_id: str = "ALL"
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+
+
+class UpdateIdeaStatusRequest(BaseModel):
+    status: str  # "new" | "saved" | "dismissed"
+
+
+class IdeaBlueprintRequest(BaseModel):
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+    force_refresh: bool = False
+
+
 def _resolve_api_key(provided_key: str) -> str:
     key = (provided_key or "").strip() or os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
@@ -351,6 +370,105 @@ def analyze_video_thumbnail(req: ThumbnailAnalyzeRequest):
         return {"cached": db.get_ai_analysis(req.video_id), "from_cache": False}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi khi chấm điểm Thumbnail: {exc}") from exc
+
+
+# ─── Daily Ideas & SEO Script Blueprint API (vidIQ Style) ─────────────────────
+
+@app.get("/api/ideas")
+def list_daily_ideas(status: str = Query("all")):
+    all_items = db.get_daily_ideas(status="all", limit=150)
+    counts = {
+        "new": sum(1 for x in all_items if x["status"] == "new"),
+        "saved": sum(1 for x in all_items if x["status"] == "saved"),
+        "dismissed": sum(1 for x in all_items if x["status"] == "dismissed"),
+    }
+    if status != "all":
+        filtered = [x for x in all_items if x["status"] == status]
+    else:
+        filtered = all_items
+    return {"items": filtered, "counts": counts}
+
+
+@app.post("/api/ideas/generate")
+def generate_new_daily_ideas(req: GenerateIdeasRequest):
+    api_key = _resolve_api_key(req.api_key)
+
+    raw_videos = db.get_videos_with_snapshots(req.channel_id)
+    df = analytics.build_analytics_dataframe(raw_videos)
+
+    outlier_videos = []
+    top_kws = []
+    if not df.empty:
+        top_df = df.head(12).where(df.notna(), None)
+        outlier_videos = top_df.to_dict(orient="records")
+        kw_df = analytics.extract_top_keywords(df, min_outlier=1.3, top_n=12)
+        top_kws = [str(r["Từ khóa"]) for _, r in kw_df.iterrows()]
+
+    recent_searches = db.get_recent_keyword_searches(limit=6)
+    for rs in recent_searches:
+        kw_disp = rs["keyword_display"]
+        if kw_disp not in top_kws:
+            top_kws.append(kw_disp)
+
+    count = max(4, min(12, int(req.count)))
+    try:
+        generated = ai_analyzer.generate_daily_ideas(
+            api_key=api_key,
+            outlier_videos=outlier_videos,
+            top_keywords=top_kws,
+            niche_focus=req.niche_focus,
+            output_lang=req.output_lang,
+            count=count,
+            model_name=req.model_name,
+        )
+        saved_rows = db.insert_daily_ideas(generated, model_name=req.model_name)
+        return {"ok": True, "generated": saved_rows}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi tạo Daily Ideas: {exc}") from exc
+
+
+@app.patch("/api/ideas/{idea_id}/status")
+def change_daily_idea_status(idea_id: int, req: UpdateIdeaStatusRequest):
+    st_val = req.status.strip().lower()
+    if st_val not in {"new", "saved", "dismissed"}:
+        raise HTTPException(status_code=400, detail="Trạng thái không hợp lệ.")
+    db.update_daily_idea_status(idea_id, st_val)
+    return {"ok": True}
+
+
+@app.delete("/api/ideas/{idea_id}")
+def remove_daily_idea(idea_id: int):
+    db.delete_daily_idea(idea_id)
+    return {"ok": True}
+
+
+@app.post("/api/ideas/{idea_id}/blueprint")
+def create_or_get_idea_blueprint(idea_id: int, req: IdeaBlueprintRequest):
+    idea = db.get_daily_idea_by_id(idea_id)
+    if not idea:
+        raise HTTPException(status_code=404, detail="Không tìm thấy ý tưởng này.")
+
+    if idea.get("blueprint_md") and not req.force_refresh:
+        return {"idea": idea, "from_cache": True}
+
+    api_key = _resolve_api_key(req.api_key)
+    try:
+        blueprint_md, seo_tags = ai_analyzer.generate_idea_blueprint(
+            api_key=api_key,
+            title=idea["title"],
+            hook_angle=idea.get("hook_angle") or "",
+            thumbnail_concept=idea.get("thumbnail_concept") or "",
+            model_name=req.model_name,
+        )
+        db.save_daily_idea_blueprint(
+            idea_id=idea_id,
+            blueprint_md=blueprint_md,
+            seo_tags=seo_tags,
+            model_name=req.model_name,
+        )
+        return {"idea": db.get_daily_idea_by_id(idea_id), "from_cache": False}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi tạo Kịch bản & SEO: {exc}") from exc
 
 
 if __name__ == "__main__":

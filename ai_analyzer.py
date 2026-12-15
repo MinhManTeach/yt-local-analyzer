@@ -1,5 +1,6 @@
+import json
 import urllib.request
-from typing import Tuple
+from typing import Dict, List, Tuple
 from youtube_transcript_api import YouTubeTranscriptApi
 from google import genai
 from google.genai import types
@@ -126,3 +127,134 @@ Liệt kê 3 điểm đắt giá nhất trong thiết kế này (mỗi ý 1–2 
         ],
     )
     return response.text
+
+
+def generate_daily_ideas(
+    api_key: str,
+    outlier_videos: List[Dict],
+    top_keywords: List[str],
+    niche_focus: str = "",
+    output_lang: str = "Tiếng Việt",
+    count: int = 8,
+    model_name: str = "gemini-3.8-flash",
+) -> List[Dict]:
+    """
+    Mô phỏng tính năng vidIQ Daily Ideas: Dựa trên các video Outlier thành công nhất
+    của đối thủ & từ khóa đang lên, đề xuất danh sách ý tưởng dự đoán View cao.
+    """
+    client = genai.Client(api_key=api_key)
+
+    outlier_lines = []
+    for v in outlier_videos[:12]:
+        outlier_lines.append(
+            f"- [{v.get('outlier_score', 1.0):.2f}x | {v.get('views', 0):,} views] "
+            f"{v.get('title')} (Kênh: {v.get('channel_name')})"
+        )
+    outliers_block = "\n".join(outlier_lines) if outlier_lines else "- Chưa có video đối thủ (hãy gợi ý theo chủ đề ngách bên dưới)."
+    kw_block = ", ".join(top_keywords[:15]) if top_keywords else "khoa học, vũ trụ, khám phá, bí ẩn"
+    focus_block = niche_focus.strip() or "Khai thác các góc nhìn gây tò mò cực mạnh, nghịch lý hoặc quy mô choáng ngợp từ các xu hướng Outlier trên."
+
+    prompt = f"""
+Bạn là Giám đốc Chiến lược Nội dung YouTube (tương tự hệ thống AI Daily Ideas của vidIQ).
+
+Dữ liệu thực tế từ các kênh đối thủ đang bùng nổ lượt xem (Outliers):
+{outliers_block}
+
+Các từ khóa nổi bật trong nhóm Outlier:
+{kw_block}
+
+Định hướng thêm từ nhà sáng tạo:
+{focus_block}
+
+Ngôn ngữ tiêu đề & nội dung yêu cầu: {output_lang}
+
+Hãy đề xuất chính xác {count} ý tưởng video YouTube MỚI (không sao chép nguyên văn tiêu đề cũ, mà nâng cấp góc tiếp cận mới mẻ, kích thích CTR và thời gian xem cao hơn).
+
+Trả về đúng định dạng JSON là một mảng các object, mỗi object gồm đúng các trường sau:
+- "title": Tiêu đề video sắc bén, giàu Curiosity Gap ({output_lang}).
+- "prediction": Chỉ nhận một trong 3 giá trị: "Very High", "High", hoặc "Medium".
+- "score": Số nguyên từ 68 đến 98 thể hiện điểm dự đoán tiềm năng lượt xem.
+- "hook_angle": 1-2 câu mô tả cách mở đầu 15 giây đầu tiên để giữ chân người xem ngay lập tức (Tiếng Việt).
+- "thumbnail_concept": Mô tả cực ngắn gọn bố cục hình ảnh Thumbnail + Text tối đa 3-4 từ trên ảnh (Tiếng Việt).
+- "inspired_by": Ghi ngắn gọn ý tưởng này bắt sóng từ video/từ khóa Outlier nào ở trên.
+"""
+
+    response = client.models.generate_content(
+        model=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+        ),
+    )
+
+    raw_data = json.loads(response.text)
+    items = raw_data.get("ideas", []) if isinstance(raw_data, dict) else raw_data
+    if not isinstance(items, list):
+        raise ValueError("Phản hồi JSON từ Gemini không đúng cấu trúc danh sách ý tưởng.")
+
+    valid_preds = {"Very High", "High", "Medium"}
+    cleaned = []
+    for it in items:
+        if not isinstance(it, dict) or not it.get("title"):
+            continue
+        pred = str(it.get("prediction", "High")).strip()
+        if pred not in valid_preds:
+            pred = "Very High" if int(it.get("score", 80)) >= 86 else "High"
+        score_val = max(55, min(99, int(it.get("score", 82))))
+        cleaned.append({
+            "title": str(it["title"]).strip(),
+            "prediction": pred,
+            "score": score_val,
+            "hook_angle": str(it.get("hook_angle", "")).strip(),
+            "thumbnail_concept": str(it.get("thumbnail_concept", "")).strip(),
+            "inspired_by": str(it.get("inspired_by", "")).strip(),
+        })
+    return cleaned
+
+
+def generate_idea_blueprint(
+    api_key: str,
+    title: str,
+    hook_angle: str,
+    thumbnail_concept: str,
+    model_name: str = "gemini-3.8-flash",
+) -> Tuple[str, str]:
+    """
+    Từ 1 ý tưởng Daily Idea, triển khai trọn bộ Kịch bản Hook từng câu chữ,
+    Dàn ý giữ chân người xem (Retention Outline), Mô tả chuẩn SEO & 18 Tags copy-1-chạm.
+    """
+    client = genai.Client(api_key=api_key)
+
+    prompt = f"""
+Bạn là biên kịch YouTube triệu view và chuyên gia SEO vidIQ.
+Hãy triển khai trọn bộ hồ sơ sản xuất video cho ý tưởng sau:
+- **Tiêu đề chính:** {title}
+- **Góc mở đầu (Hook Angle):** {hook_angle}
+- **Ý tưởng Thumbnail:** {thumbnail_concept}
+
+Trả về JSON gồm đúng 2 trường:
+1. "blueprint_md": Chuỗi Markdown trình bày rõ ràng bằng Tiếng Việt gồm 4 phần:
+   - `### 1. 3 Biến thể Tiêu đề A/B Testing` (3 phương án để test CTR)
+   - `### 2. Kịch bản Lời thoại Mở đầu (0:00 - 0:45)` (Viết nguyên văn lời thoại từng giây kèm gợi ý hình ảnh B-roll để không bị rớt người xem)
+   - `### 3. Dàn ý Chi tiết Giữ chân Người xem (Retention Outline)` (Chia làm 4-5 chương kèm điểm cao trào / Open Loop giữa video)
+   - `### 4. Mô tả Video Chuẩn SEO & Timestamps Mẫu` (Đoạn mở đầu mô tả chứa từ khóa chính + khung Timestamps)
+2. "seo_tags": Mảng gồm 15 đến 20 từ khóa (tags) chuẩn SEO YouTube liên quan mật thiết tới chủ đề video.
+"""
+
+    response = client.models.generate_content(
+        model=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+        ),
+    )
+
+    parsed = json.loads(response.text)
+    blueprint_md = str(parsed.get("blueprint_md", "")).strip()
+    raw_tags = parsed.get("seo_tags", [])
+    if isinstance(raw_tags, list):
+        tags_str = ", ".join(str(t).strip() for t in raw_tags if str(t).strip())
+    else:
+        tags_str = str(raw_tags).strip()
+
+    return blueprint_md, tags_str

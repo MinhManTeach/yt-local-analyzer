@@ -11,6 +11,9 @@
     scheduler: null,
     hasEnvApiKey: false,
     externalAiVideo: null, // Cho phép mở bất kỳ video nào từ Keyword Inspector sang AI Coach
+    ideaTab: "new", // "new" | "saved" | "dismissed"
+    dailyIdeas: [],
+    activeBlueprintIdeaId: null,
     charts: {
       nicheKw: null,
       vphVelocity: null,
@@ -21,6 +24,7 @@
   const VIEW_TITLES = {
     outliers: "Outliers & Phân tích Đối thủ",
     keywords: "Keyword Inspector — Chấm điểm Từ khóa YouTube",
+    ideas: "Daily Ideas — Gợi ý Ý tưởng & Kịch bản Chuẩn SEO",
     "niche-kw": "Từ khóa Ngách Nổi bật (Outlier Titles)",
     ai: "AI Content Coach & Gemini Vision Thumbnail",
     channels: "Quản lý Kênh, Auto-Scheduler & Biểu đồ VPH",
@@ -127,6 +131,8 @@
       renderNicheKeywords();
     } else if (viewName === "keywords") {
       loadRecentKeywords();
+    } else if (viewName === "ideas") {
+      loadDailyIdeas();
     } else if (viewName === "channels") {
       const sel = $("vphHistoryVideoSelect");
       if (sel && sel.value) {
@@ -185,6 +191,17 @@
       html.push(`<option value="${esc(ch.channel_id)}" ${isSel}>${esc(ch.channel_name)}</option>`);
     });
     sel.innerHTML = html.join("");
+
+    const ideaChSel = $("ideaSourceChannelSelect");
+    if (ideaChSel) {
+      const prevIdeaCh = ideaChSel.value || "ALL";
+      const ideaHtml = ['<option value="ALL">Tất cả kênh đối thủ</option>'];
+      state.channels.forEach((ch) => {
+        const isSel = ch.channel_id === prevIdeaCh ? "selected" : "";
+        ideaHtml.push(`<option value="${esc(ch.channel_id)}" ${isSel}>${esc(ch.channel_name)}</option>`);
+      });
+      ideaChSel.innerHTML = ideaHtml.join("");
+    }
   }
 
   function renderKpis(m) {
@@ -529,6 +546,217 @@
         </tr>
       `;
     }).join("");
+  }
+
+  // ─── VIEW 2B: Daily Ideas & AI Script/SEO Blueprint ──────────────────────────
+  function predictionBadgeHtml(prediction, score) {
+    const p = String(prediction || "High");
+    if (p === "Very High") {
+      return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 font-mono-num">
+        Dự đoán View: Rất Cao • ${score}đ
+      </span>`;
+    }
+    if (p === "Medium") {
+      return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/35 font-mono-num">
+        Dự đoán View: Khá • ${score}đ
+      </span>`;
+    }
+    return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/15 text-cyan-400 border border-cyan-500/35 font-mono-num">
+      Dự đoán View: Cao • ${score}đ
+    </span>`;
+  }
+
+  function updateIdeaSubTabStyles(counts = {}) {
+    if (counts.new !== undefined) $("ideaCountNew").textContent = String(counts.new);
+    if (counts.saved !== undefined) $("ideaCountSaved").textContent = String(counts.saved);
+    if (counts.dismissed !== undefined) $("ideaCountDismissed").textContent = String(counts.dismissed);
+
+    document.querySelectorAll(".idea-tab-btn").forEach((btn) => {
+      const active = btn.dataset.ideaTab === state.ideaTab;
+      btn.className = active
+        ? "idea-tab-btn px-3 py-1.5 rounded-md text-xs font-semibold bg-[#0066ff]/20 text-blue-300 border border-blue-500/35"
+        : "idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[#172033] text-slate-400 hover:text-white border border-transparent";
+    });
+  }
+
+  async function loadDailyIdeas() {
+    try {
+      const data = await apiFetch(`/api/ideas?status=${encodeURIComponent(state.ideaTab)}`);
+      state.dailyIdeas = data.items || [];
+      updateIdeaSubTabStyles(data.counts || {});
+      renderDailyIdeasList();
+      refreshIcons();
+    } catch (err) {
+      toast(`Không tải được Daily Ideas: ${err.message}`, "error");
+    }
+  }
+
+  function renderDailyIdeasList() {
+    const col = $("ideasListColumn");
+    if (!state.dailyIdeas.length) {
+      const emptyMsg = state.ideaTab === "saved"
+        ? "Chưa có ý tưởng nào được lưu. Hãy bấm nút 'Lưu' ở các ý tưởng mới tâm đắc!"
+        : (state.ideaTab === "dismissed"
+          ? "Danh sách ý tưởng đã ẩn đang trống."
+          : "Chưa có ý tưởng nào. Hãy bấm nút 'Tạo 8 Ý Tưởng' ở thanh phía trên để Gemini khai thác dữ liệu Outlier của đối thủ!");
+      col.innerHTML = `
+        <div class="panel p-10 text-center space-y-2">
+          <div class="w-10 h-10 rounded-full bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mx-auto text-emerald-400">
+            <i data-lucide="lightbulb" class="w-5 h-5"></i>
+          </div>
+          <div class="text-sm font-semibold text-slate-200">Kho Ý Tưởng Daily Ideas</div>
+          <p class="text-xs text-slate-400 max-w-md mx-auto">${esc(emptyMsg)}</p>
+        </div>
+      `;
+      return;
+    }
+
+    col.innerHTML = state.dailyIdeas.map((idea) => {
+      const isSaved = idea.status === "saved";
+      const isDismissed = idea.status === "dismissed";
+      const isActive = state.activeBlueprintIdeaId === idea.id;
+      const hasBlueprint = Boolean(idea.blueprint_md);
+
+      return `
+        <article class="panel p-4 space-y-3 transition ${isActive ? "border-blue-500 bg-[#141d30]" : "hover:border-[#314468]"}">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              ${predictionBadgeHtml(idea.prediction, idea.score)}
+              ${hasBlueprint ? '<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">Đã có Kịch bản</span>' : ""}
+            </div>
+            <div class="flex items-center gap-1.5">
+              ${!isSaved
+                ? `<button type="button" data-idea-status="saved" data-idea-id="${idea.id}"
+                    class="px-2.5 py-1 rounded bg-[#172033] hover:bg-emerald-600/25 text-xs font-medium text-emerald-400 border border-emerald-500/25 transition">
+                    ★ Lưu
+                  </button>`
+                : `<button type="button" data-idea-status="new" data-idea-id="${idea.id}"
+                    class="px-2.5 py-1 rounded bg-emerald-500/20 text-xs font-semibold text-emerald-300 border border-emerald-500/30">
+                    ★ Đã lưu
+                  </button>`
+              }
+              ${!isDismissed
+                ? `<button type="button" data-idea-status="dismissed" data-idea-id="${idea.id}" title="Ẩn ý tưởng này"
+                    class="px-2 py-1 rounded bg-[#172033] hover:bg-rose-500/20 text-xs text-slate-400 hover:text-rose-300 transition">
+                    Ẩn
+                  </button>`
+                : `<button type="button" data-idea-delete="${idea.id}" title="Xóa vĩnh viễn"
+                    class="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-600 text-xs text-rose-300 hover:text-white transition">
+                    Xóa hẳn
+                  </button>`
+              }
+            </div>
+          </div>
+
+          <h3 class="text-base font-bold text-slate-100 leading-snug">${esc(idea.title)}</h3>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div class="panel-elevated p-2.5">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-blue-400 mb-0.5">Góc mở đầu (Hook 15s)</div>
+              <div class="text-slate-300 leading-relaxed">${esc(idea.hook_angle || "Tạo khoảng trống tò mò ngay câu đầu tiên.")}</div>
+            </div>
+            <div class="panel-elevated p-2.5">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 mb-0.5">Ý tưởng Thumbnail</div>
+              <div class="text-slate-300 leading-relaxed">${esc(idea.thumbnail_concept || "Chủ thể tương phản mạnh + 3 từ khóa kích thích.")}</div>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-[#1f2a40] flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-500 truncate max-w-xs" title="${esc(idea.inspired_by)}">
+              Nguồn cảm hứng: ${esc(idea.inspired_by || "Xu hướng Outlier đối thủ")}
+            </span>
+            <button type="button" data-idea-blueprint="${idea.id}"
+              class="px-3 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white flex items-center gap-1.5 transition">
+              <span>${hasBlueprint ? "Xem Kịch bản & SEO" : "Viết Kịch bản & SEO"}</span>
+            </button>
+          </div>
+        </article>
+      `;
+    }).join("");
+  }
+
+  async function handleGenerateDailyIdeas(e) {
+    e.preventDefault();
+    const btn = $("generateIdeasBtn");
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<span>Đang sáng tạo...</span>`;
+    $("ideasLoadingSkeleton").classList.remove("hidden");
+
+    try {
+      await apiFetch("/api/ideas/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          niche_focus: $("ideaFocusInput").value.trim(),
+          output_lang: $("ideaLangSelect").value,
+          channel_id: $("ideaSourceChannelSelect").value || "ALL",
+          count: 8,
+          api_key: getStoredApiKey(),
+          model_name: getStoredModel(),
+        }),
+      });
+      state.ideaTab = "new";
+      await loadDailyIdeas();
+      toast("Đã tạo 8 ý tưởng Daily Ideas mới từ dữ liệu Outlier!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+      if (err.message.includes("API Key")) openAiModal();
+    } finally {
+      $("ideasLoadingSkeleton").classList.add("hidden");
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+      refreshIcons();
+    }
+  }
+
+  async function openOrGenerateBlueprint(ideaId, forceRefresh = false) {
+    state.activeBlueprintIdeaId = Number(ideaId);
+    renderDailyIdeasList();
+
+    const regenBtn = $("regenerateBlueprintBtn");
+    regenBtn.disabled = true;
+    regenBtn.textContent = "Đang viết...";
+    toast("Đang triển khai Kịch bản Hook, Dàn ý & Bộ Tags SEO...", "info");
+
+    try {
+      const res = await apiFetch(`/api/ideas/${ideaId}/blueprint`, {
+        method: "POST",
+        body: JSON.stringify({
+          api_key: getStoredApiKey(),
+          model_name: getStoredModel(),
+          force_refresh: forceRefresh,
+        }),
+      });
+      renderBlueprintDrawer(res.idea);
+      await loadDailyIdeas();
+      toast(res.from_cache ? "Đã mở Kịch bản từ SQLite Cache!" : "Đã tạo xong Kịch bản & 18 Tags chuẩn SEO!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+      if (err.message.includes("API Key")) openAiModal();
+    } finally {
+      regenBtn.disabled = false;
+      regenBtn.textContent = "Viết lại";
+      refreshIcons();
+    }
+  }
+
+  function renderBlueprintDrawer(idea) {
+    if (!idea || !idea.blueprint_md) return;
+    $("blueprintEmptyPlaceholder").classList.add("hidden");
+    $("blueprintActiveContent").classList.remove("hidden");
+    $("blueprintTitleHeading").textContent = idea.title;
+
+    const tagsRaw = (idea.seo_tags || "").split(",").map((t) => t.trim()).filter(Boolean);
+    $("blueprintTagsPills").innerHTML = tagsRaw.length
+      ? tagsRaw.map((t) =>
+          `<span class="px-2 py-0.5 rounded bg-[#0d1320] border border-[#263450] text-[11px] text-cyan-300">${esc(t)}</span>`
+        ).join("")
+      : `<span class="text-xs text-slate-500">Không có dữ liệu tags.</span>`;
+
+    $("copySeoTagsBtn").dataset.tags = tagsRaw.join(", ");
+    $("blueprintMarkdownBody").innerHTML = window.marked
+      ? window.marked.parse(idea.blueprint_md)
+      : esc(idea.blueprint_md);
   }
 
   // ─── VIEW 3: Niche Outlier Keywords Chart ────────────────────────────────────
@@ -1099,6 +1327,67 @@
         } catch (err) {
           toast(err.message, "error");
         }
+        return;
+      }
+
+      const ideaTabBtn = e.target.closest(".idea-tab-btn");
+      if (ideaTabBtn) {
+        state.ideaTab = ideaTabBtn.dataset.ideaTab;
+        loadDailyIdeas();
+        return;
+      }
+
+      const ideaStatusBtn = e.target.closest("[data-idea-status]");
+      if (ideaStatusBtn) {
+        const id = ideaStatusBtn.dataset.ideaId;
+        const newSt = ideaStatusBtn.dataset.ideaStatus;
+        try {
+          await apiFetch(`/api/ideas/${id}/status`, {
+            method: "PATCH",
+            body: JSON.stringify({ status: newSt }),
+          });
+          toast(newSt === "saved" ? "Đã lưu vào kho ý tưởng!" : "Đã cập nhật trạng thái ý tưởng.", "success");
+          await loadDailyIdeas();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+        return;
+      }
+
+      const ideaDelBtn = e.target.closest("[data-idea-delete]");
+      if (ideaDelBtn) {
+        const id = ideaDelBtn.dataset.ideaDelete;
+        try {
+          await apiFetch(`/api/ideas/${id}`, { method: "DELETE" });
+          toast("Đã xóa vĩnh viễn ý tưởng.", "info");
+          await loadDailyIdeas();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+        return;
+      }
+
+      const ideaBpBtn = e.target.closest("[data-idea-blueprint]");
+      if (ideaBpBtn) {
+        openOrGenerateBlueprint(ideaBpBtn.dataset.ideaBlueprint, false);
+      }
+    });
+
+    // Daily Ideas generator & blueprint buttons
+    $("generateIdeasForm").addEventListener("submit", handleGenerateDailyIdeas);
+    $("regenerateBlueprintBtn").addEventListener("click", () => {
+      if (state.activeBlueprintIdeaId) {
+        openOrGenerateBlueprint(state.activeBlueprintIdeaId, true);
+      }
+    });
+    $("copySeoTagsBtn").addEventListener("click", async () => {
+      const tags = $("copySeoTagsBtn").dataset.tags || "";
+      if (!tags) return;
+      try {
+        await navigator.clipboard.writeText(tags);
+        toast("Đã copy toàn bộ Tags chuẩn SEO vào Clipboard!", "success");
+      } catch (_) {
+        toast("Không thể truy cập Clipboard tự động.", "error");
       }
     });
 
