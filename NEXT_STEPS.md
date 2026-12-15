@@ -37,23 +37,19 @@ Sau khi chạy xong, mở trình duyệt tại: **`http://localhost:8000`**
 5. **Ướm Thử Trang Chủ YouTube & So Sánh Ảnh Bìa A/B (`view-abtest` — ĐÃ XONG):**
    - Tải ảnh bìa nháp từ máy lên (hoặc dán link ảnh) đặt trực tiếp lên **Mô phỏng Trang chủ YouTube** (chuyển đổi **Nền tối / Nền sáng**, **Máy tính 3 cột / Điện thoại**, **Đổi vị trí ngẫu nhiên**) xen kẽ cạnh các video đột phá thật của đối thủ.
    - Chấm điểm đối kháng 2 ảnh bìa bằng **Gemini 3.8 Vision** (`POST /api/ab-test/evaluate`) chọn ảnh thắng cuộc & 3 điểm cần chỉnh sửa.
-6. **Việt hóa 100% giao diện & Từ Khóa Xu Hướng (`view-niche-kw`), Phân Tích Mở Đầu & Ảnh Bìa (`view-ai`), Quản Lý Kênh & Quét Tự Động (`view-channels`).**
+6. **Kiểm Toán Chuyên Sâu Kênh Đối Thủ (`view-audit` — ĐÃ XONG):**
+   - Chẩn đoán **Khung thời lượng vàng**, **Công thức đặt tiêu đề ăn khách**, **Tỷ lệ video thắng (`≥ 1.5 lần`)**, bảng so sánh ngang giữa các kênh và đối chiếu 5 video thành công nhất vs 5 video hụt hơi cần tránh.
+7. **Xuất Báo Cáo Tệp Excel CSV & Markdown (`ĐÃ XONG`) + Việt hóa 100% giao diện 9 phân hệ.**
 
 ---
 
-## 3. Backlog tính năng làm tiếp (Prompt giao việc cho Agent)
+## 3. Gợi ý Mở rộng Nâng cao Tương lai (Tùy chọn khi muốn phát triển thành sản phẩm lớn)
 
-Khi mở dự án ở nhà, bạn chỉ cần copy một trong các lệnh dưới đây gửi cho Agent:
+Toàn bộ 5/5 tính năng cốt lõi của **vidIQ Web** đã hoàn thiện trọn vẹn trên nhánh `main`! Nếu sau này bạn muốn mở rộng thêm cho nhiều người cùng dùng:
 
-### Tính năng tiếp theo 1: Kiểm Toán Chuyên Sâu Kênh Đối Thủ (Channel Audit)
-> **Prompt mẫu gửi Agent:**
-> *"Hãy đọc `NEXT_STEPS.md` và thêm phân hệ **Kiểm Toán Kênh Đối Thủ** (100% tiếng Việt dễ hiểu) vào `yt-local-analyzer`:*
-> *- Thống kê theo từng kênh đối thủ: Khung thời lượng vàng (Ngắn <8 phút, Vừa 8–15 phút, Dài >15 phút) nào có tỷ lệ video đột phá cao nhất.*
-> *- Tỷ lệ video thắng/bại (tỷ lệ video đạt đột phá >= 1.5 lần), top 3 video kéo kênh đi lên, top 3 video hụt hơi và biểu đồ phân bổ hiệu suất."*
-
-### Tính năng tiếp theo 2: Xuất Báo Cáo Lưu Trữ (Tải file Excel CSV / Markdown)
-> **Prompt mẫu gửi Agent:**
-> *"Thêm nút **Tải bảng dữ liệu (CSV / Markdown)** ở mục Video Đột Phá, Nghiên Cứu Từ Khóa và kho Ý tưởng Đã lưu để xuất ra Excel hoặc Google Trang tính."*
+1. **Quản lý Đa Hồ Sơ / Đa Ngách (Workspaces):** Tạo nhiều nhóm kênh theo từng chủ đề riêng (VD: *Ngách Vũ trụ*, *Ngách Lịch sử*, *Ngách Tài chính*) trên cùng một ứng dụng.
+2. **So Sánh Kịch Bản Pacing & Giữ Chân Người Xem Toàn Video:** Vẽ biểu đồ mật độ thông tin & điểm cao trào xuyên suốt toàn bộ phụ đề video dài 20 phút của đối thủ.
+3. **Đóng gói thành file chạy `.bat` / `.exe` 1 chạm:** Tạo file `chay_ung_dung.bat` tự động kích hoạt `venv` và mở trình duyệt `http://localhost:8000` cho người không rành kỹ thuật.
 
 ---
 

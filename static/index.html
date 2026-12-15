@@ -52,6 +52,11 @@
         <i data-lucide="hash" class="w-4 h-4 shrink-0"></i>
         <span>Từ Khóa Xu Hướng Ngách</span>
       </button>
+      <button class="nav-btn" data-view="audit">
+        <i data-lucide="pie-chart" class="w-4 h-4 shrink-0"></i>
+        <span>Kiểm Toán Kênh Đối Thủ</span>
+        <span class="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">MỚI</span>
+      </button>
 
       <div class="px-2.5 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
         Sáng tạo & Tối ưu bằng AI
@@ -63,7 +68,6 @@
       <button class="nav-btn" data-view="abtest">
         <i data-lucide="layout-template" class="w-4 h-4 shrink-0"></i>
         <span>Ướm Thử & So Sánh Ảnh Bìa</span>
-        <span class="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">MỚI</span>
       </button>
       <button class="nav-btn" data-view="ai">
         <i data-lucide="sparkles" class="w-4 h-4 shrink-0"></i>
@@ -207,6 +211,11 @@
                 <i data-lucide="table-2" class="w-3.5 h-3.5"></i> Bảng biểu
               </button>
             </div>
+
+            <button id="exportOutliersCsvBtn" type="button" class="px-3 py-2 rounded-md bg-[#172033] hover:bg-[#22304c] border border-[#283652] text-xs font-medium text-emerald-300 flex items-center gap-1.5 transition" title="Xuất danh sách đang lọc ra tệp Excel CSV">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Tải Excel (CSV)</span>
+            </button>
           </div>
         </div>
 
@@ -466,6 +475,11 @@
             </button>
             <button type="button" data-idea-tab="dismissed" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[#172033] text-slate-400 hover:text-white border border-transparent">
               Đã bỏ qua (<span id="ideaCountDismissed">0</span>)
+            </button>
+
+            <button id="exportIdeasMdBtn" type="button" class="ml-auto px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#22304c] border border-[#283652] text-xs font-medium text-emerald-300 flex items-center gap-1.5 transition">
+              <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+              <span>Tải tệp ý tưởng (.md)</span>
             </button>
           </div>
         </div>
@@ -940,6 +954,117 @@
                 </thead>
                 <tbody id="nicheKwTableBody" class="divide-y divide-[#1f2a40]"></tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           PHÂN HỆ 6B (MỚI): KIỂM TOÁN CHUYÊN SÂU KÊNH ĐỐI THỦ (CHANNEL AUDIT)
+      ================================================================= -->
+      <section id="view-audit" class="hidden space-y-5">
+        <div class="panel p-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-slate-100">Kiểm Toán Kênh Đối Thủ — Khung Thời Lượng Vàng & Tỷ Lệ Video Thắng</h2>
+            <p class="text-xs text-slate-400">
+              Tìm ra độ dài video dễ bùng nổ nhất, công thức giật tít ăn khách nhất và những chủ đề thất bại cần tránh xa.
+            </p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <label for="auditChannelSelect" class="text-xs text-slate-400">Chọn kênh kiểm toán:</label>
+            <select id="auditChannelSelect"
+              class="px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100 focus:border-blue-500 focus:outline-none">
+              <option value="ALL">Gộp tất cả kênh đối thủ</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="auditEmptyNotice" class="hidden panel p-10 text-center text-sm text-slate-400">
+          Chưa có dữ liệu video để kiểm toán. Hãy thêm ít nhất 1 kênh đối thủ ở mục Quản lý kênh.
+        </div>
+
+        <div id="auditMainContent" class="space-y-5">
+          <!-- 4 Thẻ Chẩn Đoán Công Thức Thắng -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="panel p-4">
+              <div class="text-xs text-slate-400">Tỷ Lệ Video Đột Phá (≥ 1.5 lần)</div>
+              <div id="auditWinRateNum" class="mt-1.5 text-2xl font-bold text-emerald-400 font-mono-num">0%</div>
+              <div id="auditWinCountSub" class="mt-1 text-[11px] text-slate-500">0 / 0 video vượt trội</div>
+            </div>
+            <div class="panel p-4">
+              <div class="text-xs text-slate-400">Khung Thời Lượng Vàng</div>
+              <div id="auditBestDuration" class="mt-1.5 text-base font-bold text-blue-400 leading-snug">--</div>
+              <div class="mt-1 text-[11px] text-slate-500">Độ dài có độ đột phá cao nhất</div>
+            </div>
+            <div class="panel p-4">
+              <div class="text-xs text-slate-400">Kiểu Đặt Tiêu Đề Ăn Khách</div>
+              <div id="auditBestPattern" class="mt-1.5 text-base font-bold text-cyan-400 leading-snug">--</div>
+              <div class="mt-1 text-[11px] text-slate-500">Mang lại hiệu suất xem tốt nhất</div>
+            </div>
+            <div class="panel p-4">
+              <div class="text-xs text-slate-400">Thông Số Chuẩn Trung Bình</div>
+              <div id="auditAvgSpec" class="mt-1.5 text-lg font-bold text-slate-100 font-mono-num">0 phút • 0 ký tự</div>
+              <div id="auditUnderCountSub" class="mt-1 text-[11px] text-rose-400">0 video hụt hơi (&lt; 0.65 lần)</div>
+            </div>
+          </div>
+
+          <!-- 2 Biểu đồ Thời Lượng Vàng & Công Thức Tiêu Đề -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="panel p-5 lg:col-span-6 space-y-3">
+              <h3 class="text-sm font-semibold text-slate-100">Hiệu Quả Theo Độ Dài Video (Độ đột phá trung bình)</h3>
+              <div class="panel-elevated p-3 h-60">
+                <canvas id="auditDurationChart"></canvas>
+              </div>
+              <div id="auditDurationTable" class="space-y-1.5 text-xs"></div>
+            </div>
+
+            <div class="panel p-5 lg:col-span-6 space-y-3">
+              <h3 class="text-sm font-semibold text-slate-100">Hiệu Quả Theo Cách Đặt Tiêu Đề</h3>
+              <div class="panel-elevated p-3 h-60">
+                <canvas id="auditPatternChart"></canvas>
+              </div>
+              <div id="auditPatternTable" class="space-y-1.5 text-xs"></div>
+            </div>
+          </div>
+
+          <!-- Bảng Xếp Hạng Sức Mạnh Ngang Giữa Các Kênh Đối Thủ -->
+          <div class="panel overflow-hidden">
+            <div class="px-4 py-3 border-b border-[#1f2a40]">
+              <h3 class="text-sm font-semibold text-slate-100">Bảng So Sánh Ngang Giữa Các Kênh Đối Thủ Đang Theo Dõi</h3>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead>
+                  <tr class="border-b border-[#1f2a40] bg-[#0d1320] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <th class="py-2.5 px-4">Kênh đối thủ</th>
+                    <th class="py-2.5 px-3 text-right">Số video</th>
+                    <th class="py-2.5 px-3 text-right">Lượt xem Trung vị</th>
+                    <th class="py-2.5 px-3 text-right">Tỷ lệ thắng (≥1.5x)</th>
+                    <th class="py-2.5 px-3 text-right">Đỉnh đột phá</th>
+                    <th class="py-2.5 px-4 text-right">Thời lượng TB</th>
+                  </tr>
+                </thead>
+                <tbody id="auditLeaderboardBody" class="divide-y divide-[#1f2a40]"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Cái Đang Thành Công vs Cái Thất Bại Cần Tránh -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="panel p-5 space-y-3">
+              <h3 class="text-sm font-semibold text-emerald-400 flex items-center gap-2">
+                <i data-lucide="trending-up" class="w-4 h-4"></i>
+                <span>5 Video Kéo Kênh Đi Lên Mạnh Nhất (Nên Học Tập)</span>
+              </h3>
+              <div id="auditWinnersList" class="space-y-2.5"></div>
+            </div>
+
+            <div class="panel p-5 space-y-3">
+              <h3 class="text-sm font-semibold text-rose-400 flex items-center gap-2">
+                <i data-lucide="trending-down" class="w-4 h-4"></i>
+                <span>5 Video Kém Lượt Xem Nhất (Chủ Đề / Cách Giật Tít Nên Tránh)</span>
+              </h3>
+              <div id="auditLosersList" class="space-y-2.5"></div>
             </div>
           </div>
         </div>

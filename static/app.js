@@ -27,6 +27,8 @@
       nicheKw: null,
       vphVelocity: null,
       vphViews: null,
+      auditDuration: null,
+      auditPattern: null,
     },
   };
 
@@ -37,6 +39,7 @@
     spy: "Soi Thẻ Từ Khóa Ẩn & Kiểm Tra Điểm Tối Ưu SEO (0–100)",
     abtest: "Ướm Thử Ảnh Bìa Lên Trang Chủ YouTube & Chấm Điểm So Sánh A/B",
     "niche-kw": "15 Từ Khóa Xu Hướng Trong Nhóm Video Đột Phá",
+    audit: "Kiểm Toán Kênh Đối Thủ — Khung Thời Lượng Vàng & Tỷ Lệ Thắng",
     ai: "Phân Tích Cách Mở Đầu Video & Chấm Điểm Ảnh Bìa (AI)",
     channels: "Quản Lý Kênh Đối Thủ, Quét Tự Động & Biểu Đồ Tăng Trưởng",
   };
@@ -176,6 +179,8 @@
     } else if (viewName === "abtest") {
       syncAbCompetitorOptions();
       renderYoutubeHomeSimulator();
+    } else if (viewName === "audit") {
+      loadChannelAudit();
     } else if (viewName === "channels") {
       const sel = $("vphHistoryVideoSelect");
       if (sel && sel.value) {
@@ -222,6 +227,8 @@
         renderNicheKeywords();
       } else if (state.currentView === "abtest") {
         renderYoutubeHomeSimulator();
+      } else if (state.currentView === "audit") {
+        loadChannelAudit();
       }
       refreshIcons();
     } catch (err) {
@@ -247,6 +254,17 @@
         ideaHtml.push(`<option value="${esc(ch.channel_id)}" ${isSel}>${esc(ch.channel_name)}</option>`);
       });
       ideaChSel.innerHTML = ideaHtml.join("");
+    }
+
+    const auditChSel = $("auditChannelSelect");
+    if (auditChSel) {
+      const prevAuditCh = auditChSel.value || "ALL";
+      const auditHtml = ['<option value="ALL">Gộp tất cả kênh đối thủ</option>'];
+      state.channels.forEach((ch) => {
+        const isSel = ch.channel_id === prevAuditCh ? "selected" : "";
+        auditHtml.push(`<option value="${esc(ch.channel_id)}" ${isSel}>${esc(ch.channel_name)}</option>`);
+      });
+      auditChSel.innerHTML = auditHtml.join("");
     }
   }
 
@@ -1374,6 +1392,198 @@
     });
   }
 
+  // ─── PHÂN HỆ 6B (MỚI): Kiểm Toán Kênh Đối Thủ & Xuất Báo Cáo ─────────────────
+  function downloadTextFile(filename, content, mimeType = "text/plain;charset=utf-8") {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportOutliersToCsv() {
+    if (!state.videos.length) {
+      toast("Chưa có dữ liệu video nào để xuất tệp Excel!", "error");
+      return;
+    }
+    const headers = ["Kênh", "Tiêu đề video", "Độ đột phá (Lần)", "Lượt xem", "Tốc độ Xem/giờ", "Thời lượng (Phút)", "Cập nhật lúc", "Đường dẫn"];
+    const rows = state.videos.map((v) => [
+      v.channel_name,
+      v.title,
+      v.outlier_score,
+      v.views,
+      v.vph_display,
+      v.duration_min ?? "",
+      v.last_scraped ?? "",
+      v.url,
+    ]);
+    const csvLines = [headers, ...rows].map((row) =>
+      row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")
+    );
+    // Thêm BOM \uFEFF để mở bằng Microsoft Excel trên Windows hiển thị tiếng Việt chuẩn 100%
+    downloadTextFile("danh_sach_video_dot_pha.csv", "\uFEFF" + csvLines.join("\r\n"), "text/csv;charset=utf-8");
+    toast("Đã tải tệp Excel (danh_sach_video_dot_pha.csv) về máy!", "success");
+  }
+
+  function exportDailyIdeasToMarkdown() {
+    if (!state.dailyIdeas.length) {
+      toast("Danh sách ý tưởng ở tab hiện tại đang trống!", "error");
+      return;
+    }
+    const lines = [
+      `# Danh Sách Ý Tưởng & Kịch Bản Video YouTube (${state.ideaTab.toUpperCase()})`,
+      "",
+    ];
+    state.dailyIdeas.forEach((it, idx) => {
+      lines.push(`## ${idx + 1}. ${it.title}`);
+      lines.push(`- **Dự báo lượt xem:** ${it.prediction} (${it.score}/100 điểm)`);
+      lines.push(`- **Cách mở đầu 15s đầu:** ${it.hook_angle || ""}`);
+      lines.push(`- **Bố cục ảnh bìa:** ${it.thumbnail_concept || ""}`);
+      if (it.seo_tags) {
+        lines.push(`- **Bộ thẻ từ khóa SEO:** \`${it.seo_tags}\``);
+      }
+      if (it.blueprint_md) {
+        lines.push("", it.blueprint_md);
+      }
+      lines.push("", "---", "");
+    });
+    downloadTextFile("kho_y_tuong_youtube.md", lines.join("\n"), "text/markdown;charset=utf-8");
+    toast("Đã tải tệp kho_y_tuong_youtube.md về máy!", "success");
+  }
+
+  async function loadChannelAudit() {
+    const cid = $("auditChannelSelect")?.value || "ALL";
+    try {
+      const r = await apiFetch(`/api/audit?channel_id=${encodeURIComponent(cid)}`);
+      if (!r.has_data) {
+        $("auditEmptyNotice").classList.remove("hidden");
+        $("auditMainContent").classList.add("hidden");
+        return;
+      }
+      $("auditEmptyNotice").classList.add("hidden");
+      $("auditMainContent").classList.remove("hidden");
+
+      const s = r.summary || {};
+      $("auditWinRateNum").textContent = `${s.win_rate || 0}%`;
+      $("auditWinCountSub").textContent = `${s.win_count || 0} / ${s.total_videos || 0} video vượt mốc 1.5 lần`;
+      $("auditBestDuration").textContent = s.best_duration || "--";
+      $("auditBestPattern").textContent = s.best_pattern || "--";
+      $("auditAvgSpec").textContent = `${s.avg_duration_min || 0} phút • ${s.avg_title_len || 0} ký tự`;
+      $("auditUnderCountSub").textContent = `${s.under_count || 0} video hụt hơi (< 0.65 lần mức TB)`;
+
+      // Biểu đồ Thời lượng vàng
+      const dBuckets = r.duration_buckets || [];
+      $("auditDurationTable").innerHTML = dBuckets.map((b) => `
+        <div class="panel-elevated px-3 py-2 flex items-center justify-between">
+          <span class="font-medium text-slate-200">${esc(b.bucket)} <span class="text-slate-500">(${b.video_count} video)</span></span>
+          <span class="font-mono-num text-slate-300">
+            TB gấp <strong class="text-blue-400">${b.avg_outlier}x</strong> • Thắng <strong class="text-emerald-400">${b.win_rate}%</strong> • ${fmtCompact(b.avg_views)} xem
+          </span>
+        </div>
+      `).join("");
+
+      if (state.charts.auditDuration) state.charts.auditDuration.destroy();
+      state.charts.auditDuration = new Chart($("auditDurationChart").getContext("2d"), {
+        type: "bar",
+        data: {
+          labels: dBuckets.map((b) => b.bucket),
+          datasets: [{
+            label: "Độ đột phá trung bình (Lần)",
+            data: dBuckets.map((b) => b.avg_outlier),
+            backgroundColor: "rgba(0, 102, 255, 0.72)",
+            borderColor: "#3b82f6",
+            borderWidth: 1,
+            borderRadius: 6,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#cbd5e1", font: { size: 11 } }, grid: { display: false } },
+            y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(31,42,64,0.5)" } },
+          },
+        },
+      });
+
+      // Biểu đồ Công thức tiêu đề
+      const tPats = r.title_patterns || [];
+      $("auditPatternTable").innerHTML = tPats.map((p) => `
+        <div class="panel-elevated px-3 py-2 flex items-center justify-between">
+          <span class="font-medium text-slate-200">${esc(p.pattern)} <span class="text-slate-500">(${p.video_count} video)</span></span>
+          <span class="font-mono-num text-slate-300">
+            TB gấp <strong class="text-cyan-400">${p.avg_outlier}x</strong> • Thắng <strong class="text-emerald-400">${p.win_rate}%</strong>
+          </span>
+        </div>
+      `).join("");
+
+      if (state.charts.auditPattern) state.charts.auditPattern.destroy();
+      state.charts.auditPattern = new Chart($("auditPatternChart").getContext("2d"), {
+        type: "bar",
+        data: {
+          labels: tPats.map((p) => p.pattern),
+          datasets: [{
+            label: "Tỷ lệ video đột phá (%)",
+            data: tPats.map((p) => p.win_rate),
+            backgroundColor: "rgba(16, 185, 129, 0.7)",
+            borderColor: "#10b981",
+            borderWidth: 1,
+            borderRadius: 6,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#cbd5e1", font: { size: 11 } }, grid: { display: false } },
+            y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(31,42,64,0.5)" } },
+          },
+        },
+      });
+
+      // Bảng xếp hạng kênh
+      $("auditLeaderboardBody").innerHTML = (r.channel_leaderboard || []).map((c) => `
+        <tr class="hover:bg-[#151d2f]">
+          <td class="py-2.5 px-4 font-semibold text-slate-100">${esc(c.channel_name)}</td>
+          <td class="py-2.5 px-3 text-right font-mono-num text-slate-300">${c.video_count}</td>
+          <td class="py-2.5 px-3 text-right font-mono-num text-slate-200">${fmtCompact(c.median_views)}</td>
+          <td class="py-2.5 px-3 text-right font-mono-num text-emerald-400 font-semibold">${c.win_rate}%</td>
+          <td class="py-2.5 px-3 text-right font-mono-num text-blue-400 font-semibold">Gấp ${c.max_outlier} lần</td>
+          <td class="py-2.5 px-4 text-right font-mono-num text-slate-400">${c.avg_duration_min} phút</td>
+        </tr>
+      `).join("");
+
+      const renderMiniCard = (v, isWinner) => `
+        <div class="panel-elevated p-2.5 flex items-center gap-3">
+          <img src="${esc(v.thumbnail)}" alt="" class="w-20 h-11 rounded object-cover shrink-0 border border-[#1f2a40]" />
+          <div class="min-w-0 flex-1">
+            <a href="${esc(v.url)}" target="_blank" rel="noopener" class="text-xs font-semibold text-slate-100 hover:text-blue-400 line-clamp-1">
+              ${esc(v.title)}
+            </a>
+            <div class="mt-0.5 flex items-center justify-between text-[11px] text-slate-400">
+              <span class="truncate">${esc(v.channel_name)}</span>
+              <span class="font-mono-num font-bold ${isWinner ? "text-emerald-400" : "text-rose-400"}">
+                Gấp ${Number(v.outlier_score).toFixed(2)} lần • ${fmtCompact(v.views)} xem
+              </span>
+            </div>
+          </div>
+        </div>
+      `;
+
+      $("auditWinnersList").innerHTML = (r.top_winners || []).map((v) => renderMiniCard(v, true)).join("");
+      $("auditLosersList").innerHTML = (r.underperformers || []).map((v) => renderMiniCard(v, false)).join("");
+      refreshIcons();
+    } catch (err) {
+      toast(`Lỗi tải báo cáo kiểm toán kênh: ${err.message}`, "error");
+    }
+  }
+
   // ─── PHÂN HỆ 7: Phân Tích Mở Đầu & Ảnh Bìa Video (AI) ────────────────────────
   function populateVideoSelectors() {
     const aiSel = $("aiVideoSelect");
@@ -2050,6 +2260,11 @@
       renderYoutubeHomeSimulator();
     });
     $("runAbBattleBtn").addEventListener("click", runThumbnailAbBattle);
+
+    // Kiểm toán kênh & Xuất tệp
+    $("auditChannelSelect").addEventListener("change", loadChannelAudit);
+    $("exportOutliersCsvBtn").addEventListener("click", exportOutliersToCsv);
+    $("exportIdeasMdBtn").addEventListener("click", exportDailyIdeasToMarkdown);
 
     // Phân tích Mở đầu & Ảnh bìa AI
     $("aiVideoSelect").addEventListener("change", onAiVideoSelectionChange);

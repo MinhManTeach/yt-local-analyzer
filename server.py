@@ -572,6 +572,16 @@ def evaluate_thumbnail_ab_battle(req: ThumbnailABTestRequest):
         raise HTTPException(status_code=500, detail=f"Lỗi khi chấm điểm so sánh 2 ảnh bìa: {exc}") from exc
 
 
+# ─── Channel Audit API (Kiểm Toán Kênh Đối Thủ) ──────────────────────────────
+
+@app.get("/api/audit")
+def get_channel_audit(channel_id: str = Query("ALL")):
+    raw_videos = db.get_videos_with_snapshots(channel_id)
+    df = analytics.build_analytics_dataframe(raw_videos)
+    report = analytics.build_channel_audit_report(df)
+    return report
+
+
 if __name__ == "__main__":
     import uvicorn
 

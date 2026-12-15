@@ -547,3 +547,142 @@ def build_video_seo_scorecard(meta: Dict) -> Dict:
         "description": desc,
         "checklist": checklist,
     }
+
+
+def build_channel_audit_report(df: pd.DataFrame) -> Dict:
+    """
+    Kiểm toán chuyên sâu hiệu suất kênh đối thủ (giống vidIQ Channel Audit):
+    - Tỷ lệ video thắng lớn (Đột phá >= 1.5 lần) vs video hụt hơi (< 0.7 lần)
+    - Khung thời lượng vàng nào dễ tạo video đột phá nhất
+    - Công thức đặt tiêu đề (Câu hỏi, Con số, Ngoặc điểm nhấn, Kể chuyện) hiệu quả nhất
+    - Top video kéo kênh đi lên vs Top video kém hiệu quả cần tránh
+    - Bảng xếp hạng so sánh ngang các kênh đối thủ
+    """
+    if df.empty:
+        return {
+            "has_data": False,
+            "summary": {},
+            "duration_buckets": [],
+            "title_patterns": [],
+            "channel_leaderboard": [],
+            "top_winners": [],
+            "underperformers": [],
+        }
+
+    total_videos = int(len(df))
+    winners_mask = df["outlier_score"] >= 1.5
+    win_count = int(winners_mask.sum())
+    win_rate = round((win_count / total_videos) * 100.0, 1)
+
+    under_mask = df["outlier_score"] < 0.65
+    under_count = int(under_mask.sum())
+
+    # 1. Phân tích Khung Thời Lượng Vàng
+    dur_defs = [
+        ("Ngắn (< 5 phút)", lambda d: d is not None and d < 5.0),
+        ("Vừa (5 – 12 phút)", lambda d: d is not None and 5.0 <= d < 12.0),
+        ("Chuyên sâu (12 – 22 phút)", lambda d: d is not None and 12.0 <= d <= 22.0),
+        ("Dài (> 22 phút)", lambda d: d is not None and d > 22.0),
+    ]
+    duration_buckets = []
+    for label, cond in dur_defs:
+        sub = df[df["duration_min"].apply(lambda x: bool(cond(x)) if pd.notna(x) else False)]
+        if sub.empty:
+            duration_buckets.append({
+                "bucket": label,
+                "video_count": 0,
+                "avg_outlier": 0.0,
+                "avg_views": 0,
+                "win_rate": 0.0,
+            })
+        else:
+            b_wins = int((sub["outlier_score"] >= 1.5).sum())
+            duration_buckets.append({
+                "bucket": label,
+                "video_count": int(len(sub)),
+                "avg_outlier": round(float(sub["outlier_score"].mean()), 2),
+                "avg_views": int(round(float(sub["views"].mean()))),
+                "win_rate": round((b_wins / len(sub)) * 100.0, 1),
+            })
+
+    valid_dur_buckets = [b for b in duration_buckets if b["video_count"] > 0]
+    best_duration = (
+        max(valid_dur_buckets, key=lambda b: (b["avg_outlier"], b["win_rate"]))["bucket"]
+        if valid_dur_buckets
+        else "Chưa rõ thời lượng"
+    )
+
+    # 2. Phân tích Công thức Đặt Tiêu đề
+    pattern_defs = [
+        ("Đặt Câu hỏi gây tò mò (?)", lambda t: "?" in t),
+        ("Chứa Con số cụ thể (0-9)", lambda t: bool(re.search(r"\d+", t))),
+        ("Có Ngoặc điểm nhấn () / []", lambda t: bool(re.search(r"[\(\)\[\]]", t))),
+        ("Tiêu đề Kể chuyện thuần chữ", lambda t: not bool(re.search(r"(\?|\d+|[\(\)\[\]])", t))),
+    ]
+    title_patterns = []
+    for label, matcher in pattern_defs:
+        sub = df[df["title"].apply(lambda t: matcher(str(t)))]
+        if sub.empty:
+            continue
+        p_wins = int((sub["outlier_score"] >= 1.5).sum())
+        title_patterns.append({
+            "pattern": label,
+            "video_count": int(len(sub)),
+            "avg_outlier": round(float(sub["outlier_score"].mean()), 2),
+            "avg_views": int(round(float(sub["views"].mean()))),
+            "win_rate": round((p_wins / len(sub)) * 100.0, 1),
+        })
+
+    best_pattern = (
+        max(title_patterns, key=lambda p: (p["avg_outlier"], p["avg_views"]))["pattern"]
+        if title_patterns
+        else "Tiêu đề ngắn gọn"
+    )
+
+    # 3. Bảng xếp hạng so sánh ngang các kênh
+    channel_leaderboard = []
+    for cid, grp in df.groupby("channel_id"):
+        c_total = int(len(grp))
+        c_wins = int((grp["outlier_score"] >= 1.5).sum())
+        durs = grp["duration_min"].dropna()
+        channel_leaderboard.append({
+            "channel_id": cid,
+            "channel_name": str(grp["channel_name"].iloc[0]),
+            "video_count": c_total,
+            "median_views": int(round(float(grp["views"].median()))),
+            "avg_views": int(round(float(grp["views"].mean()))),
+            "max_outlier": round(float(grp["outlier_score"].max()), 2),
+            "win_rate": round((c_wins / c_total) * 100.0, 1),
+            "avg_duration_min": round(float(durs.mean()), 1) if not durs.empty else 0.0,
+        })
+    channel_leaderboard.sort(key=lambda x: (x["win_rate"], x["max_outlier"]), reverse=True)
+
+    # 4. Top 5 Video Kéo Kênh Đi Lên vs Top 5 Video Hụt Hơi cần tránh
+    clean_df = df.where(df.notna(), None)
+    sorted_desc = clean_df.sort_values(by=["outlier_score", "views"], ascending=False)
+    top_winners = sorted_desc.head(5).to_dict(orient="records")
+
+    sorted_asc = clean_df.sort_values(by=["outlier_score", "views"], ascending=True)
+    underperformers = sorted_asc.head(5).to_dict(orient="records")
+
+    durs_all = df["duration_min"].dropna()
+    avg_dur_all = round(float(durs_all.mean()), 1) if not durs_all.empty else 0.0
+
+    return {
+        "has_data": True,
+        "summary": {
+            "total_videos": total_videos,
+            "win_count": win_count,
+            "win_rate": win_rate,
+            "under_count": under_count,
+            "best_duration": best_duration,
+            "best_pattern": best_pattern,
+            "avg_duration_min": avg_dur_all,
+            "avg_title_len": int(round(float(df["title"].str.len().mean()))),
+        },
+        "duration_buckets": duration_buckets,
+        "title_patterns": title_patterns,
+        "channel_leaderboard": channel_leaderboard,
+        "top_winners": top_winners,
+        "underperformers": underperformers,
+    }
