@@ -199,16 +199,16 @@ def build_keyword_inspector_report(
     overall_score = min(99, max(5, overall_score))
 
     if overall_score >= 70:
-        verdict = "Rất Tiềm Năng (Very High)"
+        verdict = "Rất Tiềm Năng (Cơ hội lớn)"
         verdict_level = "very_high"
     elif overall_score >= 56:
-        verdict = "Tốt (High)"
+        verdict = "Khả Quan (Nên làm)"
         verdict_level = "high"
     elif overall_score >= 42:
-        verdict = "Trung Bình (Medium)"
+        verdict = "Trung Bình (Cần khác biệt)"
         verdict_level = "medium"
     else:
-        verdict = "Cạnh Tranh Gắt (Low)"
+        verdict = "Cạnh Tranh Cao (Khó lên top)"
         verdict_level = "low"
 
     durations = [v["duration_min"] for v in search_videos if v.get("duration_min")]
@@ -463,44 +463,44 @@ def build_video_seo_scorecard(meta: Dict) -> Dict:
 
     checklist = [
         {
-            "label": "Độ dài Tiêu đề chuẩn CTR (38–72 ký tự)",
+            "label": "Độ dài tiêu đề vừa đẹp, không bị cắt chữ (38–72 ký tự)",
             "passed": 38 <= t_len <= 72,
             "detail": f"Hiện tại: {t_len} ký tự",
         },
         {
-            "label": "Sử dụng bộ Tags ẩn tối ưu dung lượng (≥ 250/500 ký tự)",
+            "label": "Tận dụng tốt ô thẻ từ khóa ẩn (≥ 250/500 ký tự)",
             "passed": tags_char_len >= 250,
-            "detail": f"{tag_count} tags ({tags_char_len}/500 ký tự)",
+            "detail": f"{tag_count} thẻ ({tags_char_len}/500 ký tự)",
         },
         {
-            "label": "Có từ khóa dài (Long-tail Tags ≥ 2 từ)",
+            "label": "Có nhiều cụm từ khóa dài sát nhu cầu tìm kiếm (≥ 2 chữ)",
             "passed": len(long_tail_tags) >= 4,
-            "detail": f"{len(long_tail_tags)} cụm long-tail tags",
+            "detail": f"{len(long_tail_tags)} cụm từ khóa dài",
         },
         {
-            "label": "Tam giác vàng Tripled Keywords (Khớp Title + Desc + Tags)",
+            "label": "Khớp từ khóa Tam Giác Vàng (Có ở cả Tiêu đề + Mô tả + Thẻ ẩn)",
             "passed": len(tripled_keywords) >= 2,
-            "detail": f"{len(tripled_keywords)} từ khóa khớp cả 3 vị trí",
+            "detail": f"{len(tripled_keywords)} từ khóa khớp đủ 3 nơi",
         },
         {
-            "label": "Mô tả chi tiết giàu ngữ cảnh (≥ 300 ký tự)",
+            "label": "Phần mô tả viết đầy đủ thông tin (≥ 300 ký tự)",
             "passed": desc_len >= 300,
             "detail": f"{desc_len:,} ký tự",
         },
         {
-            "label": "Chia chương Timestamps / Chapters (ăn Key Moments Google)",
+            "label": "Có mục lục thời gian chia đoạn video",
             "passed": has_timestamps,
-            "detail": f"{len(chapters)} chương" if chapters else ("Có mốc thời gian" if has_timestamps else "Chưa chia chương"),
+            "detail": f"{len(chapters)} phân đoạn" if chapters else ("Có mốc thời gian" if has_timestamps else "Chưa chia phân đoạn"),
         },
         {
-            "label": "Tỷ lệ Like / View ấn tượng (≥ 2.5%)",
+            "label": "Tỷ lệ Lượt thích / Lượt xem tích cực (≥ 2.5%)",
             "passed": like_rate >= 2.5,
-            "detail": f"{like_rate}% ({likes:,} likes)",
+            "detail": f"{like_rate}% ({likes:,} lượt thích)",
         },
         {
-            "label": "Video bứt phá vượt quy mô kênh (Views ≥ 50% Subscribers)",
+            "label": "Lượt xem vượt ra ngoài lượng người đăng ký kênh",
             "passed": views_per_sub >= 0.5,
-            "detail": f"{views_per_sub}x lượng Sub" if subs > 0 else "Ẩn số Sub",
+            "detail": f"Gấp {views_per_sub} lần số người đăng ký" if subs > 0 else "Kênh ẩn số người đăng ký",
         },
     ]
 

@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  // ─── Application State ───────────────────────────────────────────────────────
+  // ─── Trạng thái Ứng dụng ─────────────────────────────────────────────────────
   const state = {
     currentView: "outliers",
     displayMode: "grid", // "grid" | "table"
@@ -10,11 +10,19 @@
     topKeywords: [],
     scheduler: null,
     hasEnvApiKey: false,
-    externalAiVideo: null, // Cho phép mở bất kỳ video nào từ Keyword Inspector sang AI Coach
+    externalAiVideo: null,
     ideaTab: "new", // "new" | "saved" | "dismissed"
     dailyIdeas: [],
     activeBlueprintIdeaId: null,
     activeSpyVideoId: null,
+    abTest: {
+      mode: "competitor", // "competitor" | "custom"
+      imageA: "",
+      imageB: "",
+      simTheme: "dark", // "dark" | "light"
+      simDevice: "desktop", // "desktop" | "mobile"
+      draftSlotIndex: 1,
+    },
     charts: {
       nicheKw: null,
       vphVelocity: null,
@@ -23,16 +31,44 @@
   };
 
   const VIEW_TITLES = {
-    outliers: "Outliers & Phân tích Đối thủ",
-    keywords: "Keyword Inspector — Chấm điểm Từ khóa YouTube",
-    ideas: "Daily Ideas — Gợi ý Ý tưởng & Kịch bản Chuẩn SEO",
-    spy: "Video Deep Spy & SEO Scorecard (0–100)",
-    "niche-kw": "Từ khóa Ngách Nổi bật (Outlier Titles)",
-    ai: "AI Content Coach & Gemini Vision Thumbnail",
-    channels: "Quản lý Kênh, Auto-Scheduler & Biểu đồ VPH",
+    outliers: "Video Đột Phá & Phân Tích Đối Thủ",
+    keywords: "Nghiên Cứu Từ Khóa — Nhu Cầu Xem & Độ Cạnh Tranh",
+    ideas: "Gợi Ý Ý Tưởng Hàng Ngày & Viết Kịch Bản Chi Tiết",
+    spy: "Soi Thẻ Từ Khóa Ẩn & Kiểm Tra Điểm Tối Ưu SEO (0–100)",
+    abtest: "Ướm Thử Ảnh Bìa Lên Trang Chủ YouTube & Chấm Điểm So Sánh A/B",
+    "niche-kw": "15 Từ Khóa Xu Hướng Trong Nhóm Video Đột Phá",
+    ai: "Phân Tích Cách Mở Đầu Video & Chấm Điểm Ảnh Bìa (AI)",
+    channels: "Quản Lý Kênh Đối Thủ, Quét Tự Động & Biểu Đồ Tăng Trưởng",
   };
 
-  // ─── Helpers ─────────────────────────────────────────────────────────────────
+  // Ảnh bìa mẫu SVG nét cao khi người dùng chưa tải tệp lên để khung mô phỏng YouTube luôn trực quan
+  const DEFAULT_DRAFT_SVG =
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+        <defs>
+          <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#071326"/>
+            <stop offset="55%" stop-color="#0d2347"/>
+            <stop offset="100%" stop-color="#040914"/>
+          </linearGradient>
+          <radialGradient id="glow" cx="65%" cy="45%" r="40%">
+            <stop offset="0%" stop-color="#ff8a00" stop-opacity="0.95"/>
+            <stop offset="45%" stop-color="#e52e71" stop-opacity="0.45"/>
+            <stop offset="100%" stop-color="#071326" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="1280" height="720" fill="url(#bg)"/>
+        <rect width="1280" height="720" fill="url(#glow)"/>
+        <circle cx="830" cy="330" r="145" fill="#03050a" stroke="#ffb703" stroke-width="10"/>
+        <ellipse cx="830" cy="330" rx="250" ry="52" fill="none" stroke="#fb8500" stroke-width="14" transform="rotate(-14 830 330)"/>
+        <text x="76" y="300" fill="#ffffff" font-family="Arial, sans-serif" font-weight="900" font-size="78">BẢN NHÁP</text>
+        <text x="76" y="400" fill="#38bdf8" font-family="Arial, sans-serif" font-weight="900" font-size="84">CỦA BẠN</text>
+        <text x="78" y="475" fill="#cbd5e1" font-family="Arial, sans-serif" font-weight="600" font-size="34">Tải ảnh bìa thật lên ở khung phía trên</text>
+      </svg>
+    `);
+
+  // ─── Hàm tiện ích ────────────────────────────────────────────────────────────
   const $ = (id) => document.getElementById(id);
 
   function esc(str) {
@@ -46,13 +82,13 @@
 
   function fmtNum(n) {
     if (n === null || n === undefined || Number.isNaN(Number(n))) return "0";
-    return Number(n).toLocaleString("en-US");
+    return Number(n).toLocaleString("vi-VN");
   }
 
   function fmtCompact(n) {
     const val = Number(n || 0);
-    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
-    if (val >= 1_000) return `${(val / 1_000).toFixed(1)}K`;
+    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)} Tr`;
+    if (val >= 1_000) return `${(val / 1_000).toFixed(1)} N`;
     return String(val);
   }
 
@@ -78,7 +114,7 @@
     dot.className = hasKey
       ? "w-2 h-2 rounded-full bg-emerald-400"
       : "w-2 h-2 rounded-full bg-amber-300";
-    dot.title = hasKey ? "Đã sẵn sàng Gemini API Key" : "Chưa nhập Gemini API Key";
+    dot.title = hasKey ? "Đã sẵn sàng khóa kết nối AI" : "Chưa nhập khóa kết nối AI";
   }
 
   function toast(message, type = "info") {
@@ -107,7 +143,7 @@
     const resp = await fetch(url, opts);
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      throw new Error(data.detail || `Lỗi HTTP ${resp.status}`);
+      throw new Error(data.detail || `Lỗi kết nối (${resp.status})`);
     }
     return data;
   }
@@ -118,7 +154,7 @@
     }
   }
 
-  // ─── Navigation ──────────────────────────────────────────────────────────────
+  // ─── Điều hướng Phân hệ ──────────────────────────────────────────────────────
   function switchView(viewName) {
     state.currentView = viewName;
     document.querySelectorAll("[id^='view-']").forEach((sec) => {
@@ -127,7 +163,7 @@
     document.querySelectorAll(".nav-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === viewName);
     });
-    $("pageTitle").textContent = VIEW_TITLES[viewName] || "Creator Studio";
+    $("pageTitle").textContent = VIEW_TITLES[viewName] || "Trạm Phân Tích YouTube";
 
     if (viewName === "niche-kw") {
       renderNicheKeywords();
@@ -137,6 +173,9 @@
       loadDailyIdeas();
     } else if (viewName === "spy") {
       loadRecentSpiedVideos();
+    } else if (viewName === "abtest") {
+      syncAbCompetitorOptions();
+      renderYoutubeHomeSimulator();
     } else if (viewName === "channels") {
       const sel = $("vphHistoryVideoSelect");
       if (sel && sel.value) {
@@ -146,7 +185,7 @@
     refreshIcons();
   }
 
-  // ─── Load Overview Data ──────────────────────────────────────────────────────
+  // ─── Tải Dữ Liệu Tổng Quan ───────────────────────────────────────────────────
   let searchDebounce = null;
 
   async function loadOverview() {
@@ -177,9 +216,12 @@
       renderTrackedChannelsPanel();
       renderSchedulerStatus();
       populateVideoSelectors();
+      syncAbCompetitorOptions();
 
       if (state.currentView === "niche-kw") {
         renderNicheKeywords();
+      } else if (state.currentView === "abtest") {
+        renderYoutubeHomeSimulator();
       }
       refreshIcons();
     } catch (err) {
@@ -189,7 +231,7 @@
 
   function renderChannelFilterOptions(selectedId) {
     const sel = $("filterChannelSelect");
-    const html = ['<option value="ALL">Tất cả kênh (' + state.channels.length + ')</option>'];
+    const html = ['<option value="ALL">Tất cả các kênh (' + state.channels.length + ")</option>"];
     state.channels.forEach((ch) => {
       const isSel = ch.channel_id === selectedId ? "selected" : "";
       html.push(`<option value="${esc(ch.channel_id)}" ${isSel}>${esc(ch.channel_name)}</option>`);
@@ -211,12 +253,12 @@
   function renderKpis(m) {
     $("kpiTotalVideos").textContent = fmtNum(m.total_videos || 0);
     $("kpiChannelCount").textContent = `${fmtNum(m.channel_count || 0)} kênh đang theo dõi`;
-    $("kpiMaxOutlier").textContent = `${Number(m.max_outlier || 0).toFixed(2)}x`;
-    $("kpiMaxVph").textContent = `${fmtNum(m.max_vph || 0)}/h`;
+    $("kpiMaxOutlier").textContent = `Gấp ${Number(m.max_outlier || 0).toFixed(2)} lần`;
+    $("kpiMaxVph").textContent = `${fmtNum(m.max_vph || 0)}/giờ`;
     $("kpiMedianViews").textContent = fmtCompact(m.median_views || 0);
   }
 
-  // ─── Outliers Grid & Table Rendering ─────────────────────────────────────────
+  // ─── PHÂN HỆ 1: Danh sách Video Đột Phá (Lưới & Bảng) ────────────────────────
   function renderOutliersList() {
     const emptyEl = $("outliersEmptyState");
     const gridEl = $("outliersGridContainer");
@@ -239,10 +281,10 @@
       gridEl.innerHTML = state.videos.slice(0, 48).map((v) => {
         const badgeCls = outlierBadgeClass(v.outlier_score);
         const cachePill = v.has_ai_cache
-          ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">AI Cached</span>`
+          ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">Đã lưu AI</span>`
           : "";
         const durBadge = v.duration_min
-          ? `<span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[11px] font-mono-num text-slate-100">${v.duration_min}p</span>`
+          ? `<span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[11px] font-mono-num text-slate-100">${v.duration_min} phút</span>`
           : "";
 
         return `
@@ -253,7 +295,7 @@
               </a>
               <div class="absolute top-2 left-2 flex items-center gap-1.5">
                 <span class="px-2 py-0.5 rounded-md text-xs font-bold font-mono-num backdrop-blur-md ${badgeCls}">
-                  ${Number(v.outlier_score).toFixed(2)}x Outlier
+                  Đột phá gấp ${Number(v.outlier_score).toFixed(2)} lần
                 </span>
                 ${cachePill}
               </div>
@@ -267,26 +309,26 @@
                 </a>
                 <div class="mt-1.5 flex items-center justify-between text-xs text-slate-400">
                   <span class="truncate font-medium text-slate-300">${esc(v.channel_name)}</span>
-                  <span class="font-mono-num">${fmtCompact(v.views)} views</span>
+                  <span class="font-mono-num">${fmtCompact(v.views)} lượt xem</span>
                 </div>
               </div>
 
               <div class="pt-2.5 border-t border-[#1f2a40] flex items-center justify-between gap-2">
                 <span class="text-[11px] font-mono-num text-amber-400">
-                  VPH: ${esc(v.vph_display)}
+                  Tốc độ: ${esc(v.vph_display)}
                 </span>
                 <div class="flex items-center gap-1.5">
                   <button type="button" data-action="open-spy" data-vid="${esc(v.video_id)}"
-                    class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] font-medium text-cyan-300 transition" title="Bóc Tags ẩn & chấm điểm SEO">
-                    Soi SEO
+                    class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] font-medium text-cyan-300 transition" title="Soi thẻ từ khóa ẩn & điểm SEO">
+                    Soi từ khóa
                   </button>
                   <button type="button" data-action="open-vph" data-vid="${esc(v.video_id)}"
-                    class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] font-medium text-slate-300 transition">
-                    VPH
+                    class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] font-medium text-slate-300 transition" title="Xem biểu đồ tăng trưởng">
+                    Biểu đồ
                   </button>
                   <button type="button" data-action="open-ai" data-vid="${esc(v.video_id)}"
                     class="px-2.5 py-1 rounded bg-[#0066ff]/20 hover:bg-[#0066ff] text-[11px] font-semibold text-blue-300 hover:text-white border border-blue-500/30 transition">
-                    AI Coach
+                    Phân tích AI
                   </button>
                 </div>
               </div>
@@ -309,32 +351,32 @@
                   <a href="${esc(v.url)}" target="_blank" rel="noopener" class="text-xs font-semibold text-slate-100 hover:text-blue-400 line-clamp-2">
                     ${esc(v.title)}
                   </a>
-                  ${v.has_ai_cache ? '<span class="inline-block mt-0.5 text-[10px] text-blue-400">● Đã có Cache AI</span>' : ""}
+                  ${v.has_ai_cache ? '<span class="inline-block mt-0.5 text-[10px] text-blue-400">● Đã lưu phân tích AI</span>' : ""}
                 </div>
               </div>
             </td>
             <td class="py-2.5 px-3 text-xs text-slate-300 whitespace-nowrap">${esc(v.channel_name)}</td>
             <td class="py-2.5 px-3 text-right whitespace-nowrap">
               <span class="px-2 py-0.5 rounded text-xs font-bold font-mono-num ${badgeCls}">
-                ${Number(v.outlier_score).toFixed(2)}x
+                Gấp ${Number(v.outlier_score).toFixed(2)} lần
               </span>
             </td>
             <td class="py-2.5 px-3 text-right text-xs font-mono-num text-slate-200 whitespace-nowrap">${fmtNum(v.views)}</td>
             <td class="py-2.5 px-3 text-right text-xs font-mono-num text-amber-400 whitespace-nowrap">${esc(v.vph_display)}</td>
-            <td class="py-2.5 px-3 text-right text-xs font-mono-num text-slate-400 whitespace-nowrap">${v.duration_min ? v.duration_min + "p" : "-"}</td>
+            <td class="py-2.5 px-3 text-right text-xs font-mono-num text-slate-400 whitespace-nowrap">${v.duration_min ? v.duration_min + " phút" : "-"}</td>
             <td class="py-2.5 px-4 text-right whitespace-nowrap">
               <div class="inline-flex items-center gap-1.5">
                 <button type="button" data-action="open-spy" data-vid="${esc(v.video_id)}"
                   class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] text-cyan-300">
-                  Soi SEO
+                  Soi từ khóa
                 </button>
                 <button type="button" data-action="open-vph" data-vid="${esc(v.video_id)}"
                   class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] text-slate-300">
-                  VPH
+                  Biểu đồ
                 </button>
                 <button type="button" data-action="open-ai" data-vid="${esc(v.video_id)}"
                   class="px-2.5 py-1 rounded bg-[#0066ff] hover:bg-[#1a75ff] text-[11px] font-semibold text-white">
-                  AI Coach
+                  Phân tích AI
                 </button>
               </div>
             </td>
@@ -344,34 +386,32 @@
     }
   }
 
-  // ─── VIEW 2: Keyword Inspector (vidIQ Flagship) ──────────────────────────────
+  // ─── PHÂN HỆ 2: Nghiên Cứu Từ Khóa ───────────────────────────────────────────
   async function loadRecentKeywords() {
     try {
       const data = await apiFetch("/api/keywords/recent");
       const items = data.items || [];
       const bar = $("kwRecentBar");
       if (!items.length) {
-        bar.innerHTML = `<span class="text-slate-500">Gợi ý thử ngay:</span>
-          ${["black hole", "james webb telescope", "fermi paradox", "vũ trụ song song"].map((sample) =>
+        bar.innerHTML = `<span class="text-slate-500">Gợi ý bấm thử ngay:</span>
+          ${["hố đen vũ trụ", "kính viễn vọng james webb", "nghịch lý fermi", "black hole"].map((sample) =>
             `<button type="button" data-kw="${esc(sample)}" class="kw-quick-pill px-2.5 py-1 rounded-full bg-[#172033] hover:bg-[#212e49] text-slate-300 border border-[#263450] transition">${esc(sample)}</button>`
           ).join("")}`;
         return;
       }
 
-      bar.innerHTML = `<span class="text-slate-500 mr-1">Đã nghiên cứu gần đây:</span>` +
+      bar.innerHTML = `<span class="text-slate-500 mr-1">Từ khóa đã tra cứu:</span>` +
         items.map((it) => {
           const scoreColor = it.overall_score >= 60 ? "text-emerald-400" : (it.overall_score >= 42 ? "text-amber-400" : "text-rose-400");
           return `
             <button type="button" data-kw="${esc(it.keyword_display)}"
               class="kw-quick-pill px-2.5 py-1 rounded-full bg-[#172033] hover:bg-[#212e49] border border-[#263450] text-slate-200 inline-flex items-center gap-1.5 transition">
               <span>${esc(it.keyword_display)}</span>
-              <span class="font-mono-num font-bold ${scoreColor}">${it.overall_score}</span>
+              <span class="font-mono-num font-bold ${scoreColor}">${it.overall_score}đ</span>
             </button>
           `;
         }).join("");
-    } catch (_) {
-      // Ignore silent history fetch error
-    }
+    } catch (_) {}
   }
 
   async function runKeywordInspection(keyword, forceRefresh = false) {
@@ -394,11 +434,12 @@
       });
       renderKeywordReport(report);
       loadRecentKeywords();
-      if (report.from_cache) {
-        toast(`Đã tải nhanh "${kw}" từ SQLite Cache.`, "info");
-      } else {
-        toast(`Hoàn tất phân tích từ khóa "${kw}"!`, "success");
-      }
+      toast(
+        report.from_cache
+          ? `Đã mở nhanh kết quả từ khóa "${kw}" đã lưu sẵn.`
+          : `Đã chấm điểm xong từ khóa "${kw}"!`,
+        "success"
+      );
     } catch (err) {
       toast(err.message, "error");
     } finally {
@@ -411,7 +452,6 @@
   function renderKeywordReport(r) {
     $("kwResultContainer").classList.remove("hidden");
 
-    // 1. Gauge & Verdict
     const arcLen = 226.2;
     const score = Math.max(0, Math.min(100, Number(r.overall_score || 0)));
     const offset = arcLen - (score / 100) * arcLen;
@@ -438,7 +478,6 @@
     verdictEl.className = `mt-2 px-3 py-1 rounded-full text-xs font-semibold border ${badgeClass}`;
     verdictEl.textContent = r.verdict || "--";
 
-    // 2. Demand & Competition meters
     const demand = Number(r.demand_score || 0);
     const comp = Number(r.competition_score || 0);
     $("kwDemandNum").textContent = `${demand}/100`;
@@ -451,14 +490,12 @@
     $("kwCompBar").className = `h-full rounded-full transition-all duration-500 ${compColor}`;
     $("kwCompBar").style.width = `${comp}%`;
 
-    // 3. Stats
     const st = r.stats || {};
     $("kwStatMedianViews").textContent = fmtCompact(st.median_views || 0);
     $("kwStatMaxViews").textContent = fmtCompact(st.max_views || 0);
     $("kwStatVerified").textContent = `${st.verified_ratio || 0}%`;
-    $("kwStatDuration").textContent = `${st.avg_duration_min || 0}p`;
+    $("kwStatDuration").textContent = `${st.avg_duration_min || 0} phút`;
 
-    // 4. Autocomplete pills
     const autoList = r.autocomplete || [];
     $("kwAutocompleteList").innerHTML = autoList.length
       ? autoList.map((s) => `
@@ -468,9 +505,8 @@
             <i data-lucide="arrow-up-right" class="w-3 h-3 text-blue-400"></i>
           </button>
         `).join("")
-      : `<span class="text-xs text-slate-500">Không có gợi ý mở rộng cho cụm từ này.</span>`;
+      : `<span class="text-xs text-slate-500">Chưa có gợi ý mở rộng cho cụm từ này.</span>`;
 
-    // 5. Related phrases table
     const rel = r.related_terms || [];
     $("kwRelatedTableBody").innerHTML = rel.length
       ? rel.map((item) => `
@@ -488,7 +524,6 @@
         `).join("")
       : `<tr><td colspan="4" class="py-4 text-center text-slate-500">Chưa đủ cụm từ lặp lại.</td></tr>`;
 
-    // 6. Top channels dominating keyword
     const topCh = r.top_channels || [];
     $("kwTopChannelsList").innerHTML = topCh.map((ch) => {
       const alreadyTracked = state.channels.some(
@@ -499,7 +534,7 @@
         : (ch.channel_url
           ? `<button type="button" data-track-url="${esc(ch.channel_url)}" data-track-name="${esc(ch.channel_name)}"
               class="track-from-kw-btn px-2.5 py-1 rounded bg-[#172033] hover:bg-[#0066ff] text-[11px] font-medium text-blue-300 hover:text-white border border-[#2b3b5c] transition">
-              + Theo dõi
+              + Theo dõi kênh
             </button>`
           : "");
 
@@ -508,10 +543,10 @@
           <div class="min-w-0">
             <div class="text-xs font-semibold text-slate-100 truncate flex items-center gap-1">
               <span>${esc(ch.channel_name)}</span>
-              ${ch.is_verified ? '<span class="text-blue-400" title="Kênh xác minh">✓</span>' : ""}
+              ${ch.is_verified ? '<span class="text-blue-400" title="Kênh đã xác minh">✓</span>' : ""}
             </div>
             <div class="text-[11px] text-slate-400 font-mono-num">
-              ${ch.video_count} video top đầu • Tổng ${fmtCompact(ch.total_views)} views
+              ${ch.video_count} video trang nhất • Tổng ${fmtCompact(ch.total_views)} lượt xem
             </div>
           </div>
           <div class="shrink-0">${trackBtn}</div>
@@ -519,9 +554,8 @@
       `;
     }).join("");
 
-    // 7. Top ranking videos table
     const vids = r.videos || [];
-    $("kwVideoCountLabel").textContent = `${vids.length} video trang đầu`;
+    $("kwVideoCountLabel").textContent = `${vids.length} video dẫn đầu`;
     $("kwVideosTableBody").innerHTML = vids.map((v) => {
       const payloadAttr = esc(JSON.stringify({
         video_id: v.video_id,
@@ -548,16 +582,16 @@
             ${esc(v.channel_name)} ${v.channel_is_verified ? '<span class="text-blue-400">✓</span>' : ""}
           </td>
           <td class="py-2.5 px-3 text-right text-xs font-mono-num text-slate-200 whitespace-nowrap">${fmtNum(v.views)}</td>
-          <td class="py-2.5 px-3 text-right text-xs font-mono-num text-slate-400 whitespace-nowrap">${v.duration_min ? v.duration_min + "p" : "-"}</td>
+          <td class="py-2.5 px-3 text-right text-xs font-mono-num text-slate-400 whitespace-nowrap">${v.duration_min ? v.duration_min + " phút" : "-"}</td>
           <td class="py-2.5 px-4 text-right whitespace-nowrap">
             <div class="inline-flex items-center gap-1.5">
               <button type="button" data-action="open-spy" data-vid="${esc(v.video_id)}"
                 class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] font-medium text-cyan-300 transition">
-                Soi SEO
+                Soi từ khóa
               </button>
               <button type="button" data-ext-ai="${payloadAttr}"
                 class="ext-ai-btn px-2.5 py-1 rounded bg-[#0066ff]/20 hover:bg-[#0066ff] text-[11px] font-semibold text-blue-300 hover:text-white border border-blue-500/30 transition">
-                AI Coach
+                Phân tích AI
               </button>
             </div>
           </td>
@@ -566,21 +600,21 @@
     }).join("");
   }
 
-  // ─── VIEW 2B: Daily Ideas & AI Script/SEO Blueprint ──────────────────────────
+  // ─── PHÂN HỆ 3: Gợi Ý Ý Tưởng & Viết Kịch Bản ────────────────────────────────
   function predictionBadgeHtml(prediction, score) {
     const p = String(prediction || "High");
     if (p === "Very High") {
       return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 font-mono-num">
-        Dự đoán View: Rất Cao • ${score}đ
+        Dự báo lượt xem: Rất Cao • ${score}đ
       </span>`;
     }
     if (p === "Medium") {
       return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/35 font-mono-num">
-        Dự đoán View: Khá • ${score}đ
+        Dự báo lượt xem: Khá • ${score}đ
       </span>`;
     }
     return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/15 text-cyan-400 border border-cyan-500/35 font-mono-num">
-      Dự đoán View: Cao • ${score}đ
+      Dự báo lượt xem: Cao • ${score}đ
     </span>`;
   }
 
@@ -605,7 +639,7 @@
       renderDailyIdeasList();
       refreshIcons();
     } catch (err) {
-      toast(`Không tải được Daily Ideas: ${err.message}`, "error");
+      toast(`Không tải được danh sách ý tưởng: ${err.message}`, "error");
     }
   }
 
@@ -613,16 +647,16 @@
     const col = $("ideasListColumn");
     if (!state.dailyIdeas.length) {
       const emptyMsg = state.ideaTab === "saved"
-        ? "Chưa có ý tưởng nào được lưu. Hãy bấm nút 'Lưu' ở các ý tưởng mới tâm đắc!"
+        ? "Chưa có ý tưởng nào được lưu. Hãy bấm nút 'Lưu lại' ở các ý tưởng mới bạn tâm đắc!"
         : (state.ideaTab === "dismissed"
-          ? "Danh sách ý tưởng đã ẩn đang trống."
-          : "Chưa có ý tưởng nào. Hãy bấm nút 'Tạo 8 Ý Tưởng' ở thanh phía trên để Gemini khai thác dữ liệu Outlier của đối thủ!");
+          ? "Danh sách ý tưởng đã bỏ qua đang trống."
+          : "Chưa có ý tưởng nào. Hãy bấm nút 'Tạo 8 Ý Tưởng' ở thanh phía trên để AI học từ các video đột phá của đối thủ!");
       col.innerHTML = `
         <div class="panel p-10 text-center space-y-2">
           <div class="w-10 h-10 rounded-full bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mx-auto text-emerald-400">
             <i data-lucide="lightbulb" class="w-5 h-5"></i>
           </div>
-          <div class="text-sm font-semibold text-slate-200">Kho Ý Tưởng Daily Ideas</div>
+          <div class="text-sm font-semibold text-slate-200">Kho Ý Tưởng Đề Xuất</div>
           <p class="text-xs text-slate-400 max-w-md mx-auto">${esc(emptyMsg)}</p>
         </div>
       `;
@@ -640,13 +674,13 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               ${predictionBadgeHtml(idea.prediction, idea.score)}
-              ${hasBlueprint ? '<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">Đã có Kịch bản</span>' : ""}
+              ${hasBlueprint ? '<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">Đã viết sẵn kịch bản</span>' : ""}
             </div>
             <div class="flex items-center gap-1.5">
               ${!isSaved
                 ? `<button type="button" data-idea-status="saved" data-idea-id="${idea.id}"
                     class="px-2.5 py-1 rounded bg-[#172033] hover:bg-emerald-600/25 text-xs font-medium text-emerald-400 border border-emerald-500/25 transition">
-                    ★ Lưu
+                    ★ Lưu lại
                   </button>`
                 : `<button type="button" data-idea-status="new" data-idea-id="${idea.id}"
                     class="px-2.5 py-1 rounded bg-emerald-500/20 text-xs font-semibold text-emerald-300 border border-emerald-500/30">
@@ -654,11 +688,11 @@
                   </button>`
               }
               ${!isDismissed
-                ? `<button type="button" data-idea-status="dismissed" data-idea-id="${idea.id}" title="Ẩn ý tưởng này"
+                ? `<button type="button" data-idea-status="dismissed" data-idea-id="${idea.id}"
                     class="px-2 py-1 rounded bg-[#172033] hover:bg-rose-500/20 text-xs text-slate-400 hover:text-rose-300 transition">
-                    Ẩn
+                    Bỏ qua
                   </button>`
-                : `<button type="button" data-idea-delete="${idea.id}" title="Xóa vĩnh viễn"
+                : `<button type="button" data-idea-delete="${idea.id}"
                     class="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-600 text-xs text-rose-300 hover:text-white transition">
                     Xóa hẳn
                   </button>`
@@ -670,22 +704,22 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div class="panel-elevated p-2.5">
-              <div class="text-[10px] font-semibold uppercase tracking-wider text-blue-400 mb-0.5">Góc mở đầu (Hook 15s)</div>
-              <div class="text-slate-300 leading-relaxed">${esc(idea.hook_angle || "Tạo khoảng trống tò mò ngay câu đầu tiên.")}</div>
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-blue-400 mb-0.5">Cách mở đầu 15 giây đầu</div>
+              <div class="text-slate-300 leading-relaxed">${esc(idea.hook_angle || "Đặt câu hỏi nghịch lý tạo sự tò mò ngay câu đầu tiên.")}</div>
             </div>
             <div class="panel-elevated p-2.5">
-              <div class="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 mb-0.5">Ý tưởng Thumbnail</div>
-              <div class="text-slate-300 leading-relaxed">${esc(idea.thumbnail_concept || "Chủ thể tương phản mạnh + 3 từ khóa kích thích.")}</div>
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 mb-0.5">Bố cục Ảnh bìa gợi ý</div>
+              <div class="text-slate-300 leading-relaxed">${esc(idea.thumbnail_concept || "Chủ thể tương phản mạnh + 3 chữ ngắn gọn gây tò mò.")}</div>
             </div>
           </div>
 
           <div class="pt-2 border-t border-[#1f2a40] flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] text-slate-500 truncate max-w-xs" title="${esc(idea.inspired_by)}">
-              Nguồn cảm hứng: ${esc(idea.inspired_by || "Xu hướng Outlier đối thủ")}
+              Bắt sóng từ: ${esc(idea.inspired_by || "Xu hướng video đột phá của đối thủ")}
             </span>
             <button type="button" data-idea-blueprint="${idea.id}"
               class="px-3 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white flex items-center gap-1.5 transition">
-              <span>${hasBlueprint ? "Xem Kịch bản & SEO" : "Viết Kịch bản & SEO"}</span>
+              <span>${hasBlueprint ? "Xem Kịch bản & Từ khóa" : "Viết Kịch bản & Từ khóa"}</span>
             </button>
           </div>
         </article>
@@ -698,7 +732,7 @@
     const btn = $("generateIdeasBtn");
     const origHtml = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = `<span>Đang sáng tạo...</span>`;
+    btn.innerHTML = `<span>Đang suy nghĩ...</span>`;
     $("ideasLoadingSkeleton").classList.remove("hidden");
 
     try {
@@ -715,10 +749,10 @@
       });
       state.ideaTab = "new";
       await loadDailyIdeas();
-      toast("Đã tạo 8 ý tưởng Daily Ideas mới từ dữ liệu Outlier!", "success");
+      toast("Đã tạo xong 8 ý tưởng video mới!", "success");
     } catch (err) {
       toast(err.message, "error");
-      if (err.message.includes("API Key")) openAiModal();
+      if (err.message.includes("API Key") || err.message.includes("Cấu hình AI")) openAiModal();
     } finally {
       $("ideasLoadingSkeleton").classList.add("hidden");
       btn.disabled = false;
@@ -734,7 +768,7 @@
     const regenBtn = $("regenerateBlueprintBtn");
     regenBtn.disabled = true;
     regenBtn.textContent = "Đang viết...";
-    toast("Đang triển khai Kịch bản Hook, Dàn ý & Bộ Tags SEO...", "info");
+    toast("Đang soạn lời thoại 45 giây đầu, dàn ý & bộ thẻ từ khóa...", "info");
 
     try {
       const res = await apiFetch(`/api/ideas/${ideaId}/blueprint`, {
@@ -747,13 +781,13 @@
       });
       renderBlueprintDrawer(res.idea);
       await loadDailyIdeas();
-      toast(res.from_cache ? "Đã mở Kịch bản từ SQLite Cache!" : "Đã tạo xong Kịch bản & 18 Tags chuẩn SEO!", "success");
+      toast(res.from_cache ? "Đã mở kịch bản lưu sẵn trong máy!" : "Đã viết xong kịch bản & 18 thẻ từ khóa!", "success");
     } catch (err) {
       toast(err.message, "error");
-      if (err.message.includes("API Key")) openAiModal();
+      if (err.message.includes("API Key") || err.message.includes("Cấu hình AI")) openAiModal();
     } finally {
       regenBtn.disabled = false;
-      regenBtn.textContent = "Viết lại";
+      regenBtn.textContent = "Viết bản khác";
       refreshIcons();
     }
   }
@@ -769,7 +803,7 @@
       ? tagsRaw.map((t) =>
           `<span class="px-2 py-0.5 rounded bg-[#0d1320] border border-[#263450] text-[11px] text-cyan-300">${esc(t)}</span>`
         ).join("")
-      : `<span class="text-xs text-slate-500">Không có dữ liệu tags.</span>`;
+      : `<span class="text-xs text-slate-500">Không có thẻ từ khóa.</span>`;
 
     $("copySeoTagsBtn").dataset.tags = tagsRaw.join(", ");
     $("blueprintMarkdownBody").innerHTML = window.marked
@@ -777,7 +811,7 @@
       : esc(idea.blueprint_md);
   }
 
-  // ─── VIEW 2C: Video Deep Spy & SEO Scorecard ─────────────────────────────────
+  // ─── PHÂN HỆ 4: Soi Thẻ Từ Khóa Ẩn & Điểm SEO ────────────────────────────────
   function fmtSecToClock(sec) {
     const s = Math.max(0, Number(sec || 0));
     const m = Math.floor(s / 60);
@@ -791,10 +825,10 @@
       const items = data.items || [];
       const bar = $("spyRecentBar");
       if (!items.length) {
-        bar.innerHTML = `<span class="text-slate-500">Bấm nút <strong class="text-cyan-300">Soi SEO</strong> trên bất kỳ video nào ở tab Outliers / Keyword Inspector hoặc dán link YouTube vào ô trên.</span>`;
+        bar.innerHTML = `<span class="text-slate-500">Mẹo: Bạn có thể bấm nút <strong class="text-cyan-300">Soi từ khóa</strong> trên bất kỳ video nào ở mục Video Đột Phá / Nghiên Cứu Từ Khóa hoặc dán đường dẫn vào ô trên.</span>`;
         return;
       }
-      bar.innerHTML = `<span class="text-slate-500 mr-1">Đã soi gần đây:</span>` +
+      bar.innerHTML = `<span class="text-slate-500 mr-1">Video đã soi gần đây:</span>` +
         items.map((it) => {
           const c = it.seo_score >= 65 ? "text-emerald-400" : (it.seo_score >= 40 ? "text-amber-400" : "text-rose-400");
           const shortTitle = it.title.length > 34 ? it.title.slice(0, 34) + "…" : it.title;
@@ -831,8 +865,8 @@
       loadRecentSpiedVideos();
       toast(
         report.from_cache
-          ? `Đã tải Scorecard "${report.title.slice(0, 30)}..." từ SQLite Cache.`
-          : `Đã bóc tách ${report.tags.length} Tags ẩn & chấm điểm SEO (${report.seo_score}/100)!`,
+          ? `Đã mở nhanh kết quả soi video đã lưu sẵn.`
+          : `Đã bóc tách ${report.tags.length} thẻ từ khóa ẩn & chấm điểm SEO (${report.seo_score}/100)!`,
         "success"
       );
     } catch (err) {
@@ -847,12 +881,11 @@
   function renderVideoSpyScorecard(r) {
     $("spyResultContainer").classList.remove("hidden");
 
-    // Header & KPIs
     $("spyThumbLink").href = r.url;
     $("spyThumbImg").src = r.thumbnail;
     $("spyChannelLink").textContent = r.channel_name;
     $("spyChannelLink").href = r.channel_url || r.url;
-    $("spySubsLabel").textContent = r.subscribers ? `${fmtCompact(r.subscribers)} subscribers` : "Ẩn sub";
+    $("spySubsLabel").textContent = r.subscribers ? `${fmtCompact(r.subscribers)} người đăng ký` : "Ẩn người đăng ký";
     $("spyPubDateLabel").textContent = r.published_date ? `Đăng ngày ${r.published_date} (${r.age_days} ngày)` : `${r.age_days} ngày trước`;
     $("spyDurationLabel").textContent = `${r.duration_min} phút`;
     $("spyTitleLink").textContent = r.title;
@@ -862,12 +895,11 @@
     $("spyMetricViews").textContent = fmtCompact(perf.views || 0);
     $("spyMetricVph").textContent = `~${fmtNum(perf.avg_vph || 0)}/giờ (${fmtCompact(perf.views_per_day || 0)}/ngày)`;
     $("spyMetricLikeRate").textContent = `${perf.like_rate || 0}%`;
-    $("spyMetricLikes").textContent = `${fmtCompact(perf.likes || 0)} likes`;
-    $("spyMetricViewSub").textContent = r.subscribers ? `${perf.views_per_sub}x Sub` : "N/A";
+    $("spyMetricLikes").textContent = `${fmtCompact(perf.likes || 0)} lượt thích`;
+    $("spyMetricViewSub").textContent = r.subscribers ? `Gấp ${perf.views_per_sub} lần` : "Không rõ";
     $("spyMetricComments").textContent = fmtCompact(perf.comments || 0);
     $("spyMetricCommentRate").textContent = `${perf.comment_rate || 0}% tỷ lệ bình luận`;
 
-    // Gauge 0-100
     const arcLen = 226.2;
     const score = Math.max(0, Math.min(100, Number(r.seo_score || 0)));
     const offset = arcLen - (score / 100) * arcLen;
@@ -890,14 +922,13 @@
     vBadge.className = `mt-2 px-3 py-1 rounded-full text-xs font-semibold border ${badgeClass}`;
     vBadge.textContent = r.verdict || "--";
 
-    // 5 Pillars
     const p = r.pillars || {};
     const pillarRows = [
-      ["Tối ưu Tiêu đề (Title)", p.title_score || 0],
-      ["Hệ thống Tags ẩn (500 chars)", p.tags_score || 0],
-      ["Tam giác vàng (Tripled KW)", p.tripled_score || 0],
-      ["Mô tả & Chia chương Chapters", p.desc_score || 0],
-      ["Tương tác & Sức bật Đề xuất", p.engagement_score || 0],
+      ["Độ cuốn hút & Độ dài Tiêu đề", p.title_score || 0],
+      ["Độ phủ Thẻ từ khóa ẩn (Tối đa 500 ký tự)", p.tags_score || 0],
+      ["Khớp Tam Giác Vàng (Đủ cả 3 nơi)", p.tripled_score || 0],
+      ["Mô tả chi tiết & Chia phân đoạn", p.desc_score || 0],
+      ["Tỷ lệ Thích, Bình luận & Đề xuất", p.engagement_score || 0],
     ];
     $("spyPillarsBars").innerHTML = pillarRows.map(([label, pts]) => {
       const pct = Math.min(100, Math.round((pts / 20) * 100));
@@ -915,7 +946,6 @@
       `;
     }).join("");
 
-    // 8-Point Checklist
     $("spyChecklistItems").innerHTML = (r.checklist || []).map((item) => `
       <div class="panel-elevated p-2.5 flex items-start gap-2.5 text-xs">
         <span class="mt-0.5 font-bold ${item.passed ? "text-emerald-400" : "text-amber-400"}">
@@ -928,7 +958,6 @@
       </div>
     `).join("");
 
-    // Tripled Keywords
     const tripled = r.tripled_keywords || [];
     $("spyTripledList").innerHTML = tripled.length
       ? tripled.map((kw) =>
@@ -937,11 +966,10 @@
             ★ ${esc(kw)}
           </button>`
         ).join("")
-      : `<span class="text-xs text-slate-500">Chưa có từ khóa nào khớp đồng thời cả 3 vị trí.</span>`;
+      : `<span class="text-xs text-slate-500">Chưa có từ khóa nào xuất hiện đủ ở cả 3 vị trí.</span>`;
 
-    // Hidden Tags
     const tags = r.tags || [];
-    $("spyTagsQuotaLabel").textContent = `${tags.length} tags (${r.tags_char_len || 0}/500 ký tự)`;
+    $("spyTagsQuotaLabel").textContent = `${tags.length} thẻ (${r.tags_char_len || 0}/500 ký tự)`;
     $("spyCopyTagsBtn").dataset.tags = tags.join(", ");
     $("spyHiddenTagsList").innerHTML = tags.length
       ? tags.map((t) => {
@@ -950,20 +978,18 @@
             ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
             : "bg-[#0d1320] hover:bg-[#0066ff]/20 border-[#263450] text-slate-200";
           return `<button type="button" data-inspect-kw="${esc(t)}"
-            class="px-2.5 py-1 rounded border text-xs transition ${cls}" title="Bấm để chấm điểm từ khóa này">
+            class="px-2.5 py-1 rounded border text-xs transition ${cls}" title="Bấm để kiểm tra độ cạnh tranh của từ khóa này">
             ${esc(t)}
           </button>`;
         }).join("")
-      : `<span class="text-xs text-rose-300">Video này không gắn bất kỳ thẻ Tag ẩn nào!</span>`;
+      : `<span class="text-xs text-rose-300">Video này không gắn bất kỳ thẻ từ khóa ẩn nào!</span>`;
 
-    // Chapters & Description
     const chaps = r.chapters || [];
     $("spyChaptersList").innerHTML = chaps.length
       ? chaps.map((c) => `<div><span class="text-blue-400">${fmtSecToClock(c.start_time)}</span> — ${esc(c.title)}</div>`).join("")
-      : `<div class="text-slate-500">Không chia chương tự động.</div>`;
-    $("spyFullDescription").textContent = r.description || "(Không có mô tả)";
+      : `<div class="text-slate-500">Video không chia phân đoạn thời gian.</div>`;
+    $("spyFullDescription").textContent = r.description || "(Không có nội dung mô tả)";
 
-    // AI Boost (if already cached)
     if (r.ai_boost) {
       renderSpyBoostResult(r.ai_boost);
     } else {
@@ -981,7 +1007,7 @@
 
     const bTags = boost.optimized_tags || [];
     const totalChars = bTags.join(", ").length;
-    $("spyBoostTagsHeader").textContent = `Gói Tags Tối Ưu (${bTags.length} tags • ${totalChars}/500 ký tự)`;
+    $("spyBoostTagsHeader").textContent = `Bộ Thẻ Tối Ưu Mới (${bTags.length} thẻ • ${totalChars}/500 ký tự)`;
     $("copyBoostTagsBtn").dataset.tags = bTags.join(", ");
     $("spyBoostTagsList").innerHTML = bTags.map((t) =>
       `<span class="px-2 py-0.5 rounded bg-[#0d1320] border border-[#263450] text-[11px] text-cyan-300">${esc(t)}</span>`
@@ -995,7 +1021,7 @@
     const btn = $("runSpyBoostBtn");
     const origHtml = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = `<span>Đang tối ưu gói SEO bằng ${esc(getStoredModel())}...</span>`;
+    btn.innerHTML = `<span>Đang viết lại gói từ khóa tối ưu...</span>`;
 
     try {
       const res = await apiFetch("/api/spy/boost", {
@@ -1008,10 +1034,10 @@
         }),
       });
       renderSpyBoostResult(res.ai_boost);
-      toast("Đã tạo Gói SEO Boost nâng cấp vượt mặt đối thủ!", "success");
+      toast("Đã tạo xong gói tiêu đề & thẻ từ khóa tối ưu vượt đối thủ!", "success");
     } catch (err) {
       toast(err.message, "error");
-      if (err.message.includes("API Key")) openAiModal();
+      if (err.message.includes("API Key") || err.message.includes("Cấu hình AI")) openAiModal();
     } finally {
       btn.disabled = false;
       btn.innerHTML = origHtml;
@@ -1019,7 +1045,282 @@
     }
   }
 
-  // ─── VIEW 3: Niche Outlier Keywords Chart ────────────────────────────────────
+  // ─── PHÂN HỆ 5 (MỚI): Ướm Thử Trang Chủ YouTube & So Sánh Ảnh Bìa A/B ───────
+  function syncAbCompetitorOptions() {
+    const sel = $("abCompetitorVideoSelect");
+    if (!sel) return;
+    const prev = sel.value;
+    const topVids = state.videos.slice(0, 40);
+
+    if (!topVids.length) {
+      sel.innerHTML = '<option value="">-- Chưa có video đối thủ (Hãy chuyển sang chế độ tải ảnh B tự chọn) --</option>';
+      updateAbPreviewBoxes();
+      return;
+    }
+
+    sel.innerHTML = topVids.map((v) =>
+      `<option value="${esc(v.video_id)}">[Gấp ${Number(v.outlier_score).toFixed(2)} lần] ${esc(v.title)} (${esc(v.channel_name)})</option>`
+    ).join("");
+
+    if (prev && [...sel.options].some((o) => o.value === prev)) {
+      sel.value = prev;
+    }
+    updateAbPreviewBoxes();
+  }
+
+  function getAbComparisonTargetB() {
+    if (state.abTest.mode === "competitor") {
+      const vidId = $("abCompetitorVideoSelect").value;
+      const compVid = state.videos.find((v) => v.video_id === vidId) || state.videos[0];
+      if (compVid) {
+        return {
+          image: compVid.thumbnail,
+          title: compVid.title,
+          label: `Ảnh đối thủ (${compVid.channel_name})`,
+        };
+      }
+      return { image: "", title: "", label: "Ảnh đối thủ" };
+    }
+    return {
+      image: state.abTest.imageB || $("abUrlB").value.trim(),
+      title: $("abTitleB").value.trim() || "Phương án B",
+      label: "Phương án B (Thiết kế thứ 2)",
+    };
+  }
+
+  function updateAbPreviewBoxes() {
+    const srcA = state.abTest.imageA || $("abUrlA").value.trim();
+    const imgA = $("abPreviewImgA");
+    const phA = $("abPlaceholderA");
+    if (srcA) {
+      imgA.src = srcA;
+      imgA.classList.remove("hidden");
+      phA.classList.add("hidden");
+    } else {
+      imgA.classList.add("hidden");
+      phA.classList.remove("hidden");
+    }
+
+    const targetB = getAbComparisonTargetB();
+    const imgB = $("abPreviewImgB");
+    const phB = $("abPlaceholderB");
+    if (targetB.image) {
+      imgB.src = targetB.image;
+      imgB.classList.remove("hidden");
+      phB.classList.add("hidden");
+    } else {
+      imgB.classList.add("hidden");
+      phB.classList.remove("hidden");
+    }
+
+    renderYoutubeHomeSimulator();
+  }
+
+  function readFileInputAsDataUrl(file, callback) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      callback(String(ev.target?.result || ""));
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function renderYoutubeHomeSimulator() {
+    const canvas = $("ytSimulatorCanvas");
+    const grid = $("ytSimulatorGrid");
+    if (!canvas || !grid) return;
+
+    canvas.className = `${state.abTest.simTheme === "light" ? "yt-sim-light" : "yt-sim-dark"} rounded-xl p-4 sm:p-5 transition-colors duration-200`;
+
+    if (state.abTest.simDevice === "mobile") {
+      grid.className = "max-w-[380px] mx-auto flex flex-col gap-5";
+    } else {
+      grid.className = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-6";
+    }
+
+    const userSrcA = state.abTest.imageA || $("abUrlA").value.trim() || DEFAULT_DRAFT_SVG;
+    const userTitleA = $("abTitleA").value.trim() || "Tiêu đề video dự kiến của bạn";
+    const userChannel = $("abChannelName").value.trim() || "Kênh Của Bạn";
+
+    const draftCards = [{
+      isDraft: true,
+      badge: "BẢN NHÁP CỦA BẠN (A)",
+      thumbnail: userSrcA,
+      title: userTitleA,
+      channel_name: userChannel,
+      views_text: "Vừa đăng • 12,4 N lượt xem",
+      duration_text: "12:45",
+    }];
+
+    if (state.abTest.mode === "custom") {
+      const customB = state.abTest.imageB || $("abUrlB").value.trim();
+      if (customB) {
+        draftCards.push({
+          isDraft: true,
+          badge: "PHƯƠNG ÁN B CỦA BẠN",
+          thumbnail: customB,
+          title: $("abTitleB").value.trim() || userTitleA,
+          channel_name: userChannel,
+          views_text: "Vừa đăng • 12,4 N lượt xem",
+          duration_text: "12:45",
+        });
+      }
+    }
+
+    let competitorCards = state.videos.slice(0, 6 - draftCards.length).map((v) => ({
+      isDraft: false,
+      badge: "",
+      thumbnail: v.thumbnail,
+      title: v.title,
+      channel_name: v.channel_name,
+      views_text: `${fmtCompact(v.views)} lượt xem • Đột phá gấp ${Number(v.outlier_score).toFixed(1)} lần`,
+      duration_text: v.duration_min ? `${Math.floor(v.duration_min)}:20` : "14:10",
+    }));
+
+    if (!competitorCards.length) {
+      competitorCards = [
+        {
+          isDraft: false,
+          thumbnail: "https://i.ytimg.com/vi/uD4izuDMUQA/hqdefault.jpg",
+          title: "TIMELAPSE OF THE FUTURE: Hành Trình Đến Tận Cùng Thời Gian (4K)",
+          channel_name: "melodysheep",
+          views_text: "113,6 Tr lượt xem • 5 năm trước",
+          duration_text: "29:23",
+        },
+        {
+          isDraft: false,
+          thumbnail: "https://i.ytimg.com/vi/e-P5IFTqB98/hqdefault.jpg",
+          title: "Hố Đen Vũ Trụ Thực Sự Đáng Sợ Đến Mức Nào?",
+          channel_name: "Kurzgesagt – In a Nutshell",
+          views_text: "24,8 Tr lượt xem • 2 năm trước",
+          duration_text: "11:54",
+        },
+      ];
+    }
+
+    const combined = [...competitorCards];
+    const insertIdx = Math.min(combined.length, Math.max(0, state.abTest.draftSlotIndex));
+    combined.splice(insertIdx, 0, ...draftCards);
+
+    grid.innerHTML = combined.slice(0, 6).map((item) => {
+      const ringCls = item.isDraft ? "ring-2 ring-[#0066ff] rounded-xl p-1.5 -m-1.5" : "";
+      const initial = (item.channel_name || "Y").trim().charAt(0).toUpperCase();
+      return `
+        <div class="flex flex-col gap-2.5 ${ringCls}">
+          <div class="relative aspect-video rounded-xl overflow-hidden bg-black/20">
+            <img src="${esc(item.thumbnail)}" alt="${esc(item.title)}" class="w-full h-full object-cover" />
+            ${item.badge
+              ? `<span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-[#0066ff] text-white text-[10px] font-bold shadow">${esc(item.badge)}</span>`
+              : ""
+            }
+            <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/85 text-white text-[11px] font-mono-num font-medium">
+              ${esc(item.duration_text)}
+            </span>
+          </div>
+
+          <div class="flex items-start gap-3">
+            <div class="yt-sim-avatar w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0">
+              ${esc(initial)}
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="yt-sim-title text-sm font-semibold leading-snug line-clamp-2">
+                ${esc(item.title)}
+              </div>
+              <div class="yt-sim-meta mt-1 text-xs truncate">
+                ${esc(item.channel_name)}
+              </div>
+              <div class="yt-sim-meta text-xs">
+                ${esc(item.views_text)}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function runThumbnailAbBattle() {
+    const srcA = state.abTest.imageA || $("abUrlA").value.trim();
+    if (!srcA) {
+      toast("Vui lòng tải ảnh bìa Phương án A từ máy lên (hoặc dán đường dẫn ảnh) trước khi chấm điểm!", "error");
+      return;
+    }
+
+    const targetB = getAbComparisonTargetB();
+    if (!targetB.image) {
+      toast("Vui lòng chọn video đối thủ hoặc tải ảnh Phương án B để so sánh!", "error");
+      return;
+    }
+
+    const btn = $("runAbBattleBtn");
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<span>AI đang đặt 2 ảnh bìa cạnh nhau để chấm điểm...</span>`;
+
+    try {
+      const res = await apiFetch("/api/ab-test/evaluate", {
+        method: "POST",
+        body: JSON.stringify({
+          title_a: $("abTitleA").value.trim(),
+          image_a: srcA,
+          label_a: "Phương án A (Của bạn)",
+          title_b: targetB.title,
+          image_b: targetB.image,
+          label_b: targetB.label,
+          api_key: getStoredApiKey(),
+          model_name: getStoredModel(),
+        }),
+      });
+      renderAbBattleResult(res.result);
+      toast("Đã chấm điểm đối kháng xong 2 ảnh bìa!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+      if (err.message.includes("API Key") || err.message.includes("Cấu hình AI")) openAiModal();
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+      refreshIcons();
+    }
+  }
+
+  function renderAbBattleResult(r) {
+    if (!r) return;
+    $("abResultPanel").classList.remove("hidden");
+
+    const winLabel = r.winner === "A" ? r.label_a : r.label_b;
+    $("abWinnerHeadline").textContent = `Chiến thắng: ${winLabel} — Thu hút ánh nhìn tốt hơn!`;
+    $("abWinReasonText").textContent = r.win_reason || "";
+    $("abScoreANum").textContent = `${r.score_a}/100`;
+    $("abScoreBNum").textContent = `${r.score_b}/100`;
+
+    $("abCriteriaList").innerHTML = (r.criteria || []).map((c) => {
+      const sa = Number(c.score_a || 0);
+      const sb = Number(c.score_b || 0);
+      return `
+        <div class="panel-elevated p-3 space-y-1.5 text-xs">
+          <div class="flex items-center justify-between font-semibold">
+            <span class="text-slate-100">${esc(c.name)}</span>
+            <span class="font-mono-num">
+              <span class="text-blue-400">A: ${sa}đ</span> • <span class="text-emerald-400">B: ${sb}đ</span>
+            </span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="h-1.5 rounded-full bg-[#1a2438] overflow-hidden">
+              <div class="h-full bg-blue-500 rounded-full" style="width: ${Math.min(100, sa)}%"></div>
+            </div>
+            <div class="h-1.5 rounded-full bg-[#1a2438] overflow-hidden">
+              <div class="h-full bg-emerald-500 rounded-full" style="width: ${Math.min(100, sb)}%"></div>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-400">${esc(c.comment || "")}</p>
+        </div>
+      `;
+    }).join("");
+
+    $("abImprovementsList").innerHTML = (r.improvements || []).map((imp) => `<li>${esc(imp)}</li>`).join("");
+  }
+
+  // ─── PHÂN HỆ 6: Từ Khóa Xu Hướng Ngách ───────────────────────────────────────
   function renderNicheKeywords() {
     const tbody = $("nicheKwTableBody");
     const kws = state.topKeywords || [];
@@ -1032,7 +1333,7 @@
             <td class="py-2.5 px-4 text-right">
               <button type="button" data-inspect-kw="${esc(item.keyword)}"
                 class="px-2.5 py-1 rounded bg-[#172033] hover:bg-[#0066ff] text-xs font-medium text-blue-300 hover:text-white transition">
-                Chấm điểm →
+                Kiểm tra độ cạnh tranh →
               </button>
             </td>
           </tr>
@@ -1052,7 +1353,7 @@
       data: {
         labels: kws.map((k) => k.keyword),
         datasets: [{
-          label: "Số lần xuất hiện trong Video Outlier",
+          label: "Số lần lặp lại trong tiêu đề video đột phá",
           data: kws.map((k) => k.count),
           backgroundColor: "rgba(0, 102, 255, 0.72)",
           borderColor: "#3b82f6",
@@ -1064,24 +1365,16 @@
         indexAxis: "y",
         responsive: true,
         maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-        },
+        plugins: { legend: { display: false } },
         scales: {
-          x: {
-            ticks: { color: "#94a3b8", precision: 0 },
-            grid: { color: "rgba(31, 42, 64, 0.6)" },
-          },
-          y: {
-            ticks: { color: "#e2e8f0", font: { weight: "500" } },
-            grid: { display: false },
-          },
+          x: { ticks: { color: "#94a3b8", precision: 0 }, grid: { color: "rgba(31, 42, 64, 0.6)" } },
+          y: { ticks: { color: "#e2e8f0", font: { weight: "500" } }, grid: { display: false } },
         },
       },
     });
   }
 
-  // ─── VIEW 4: AI Coach & Thumbnail Vision ─────────────────────────────────────
+  // ─── PHÂN HỆ 7: Phân Tích Mở Đầu & Ảnh Bìa Video (AI) ────────────────────────
   function populateVideoSelectors() {
     const aiSel = $("aiVideoSelect");
     const vphSel = $("vphHistoryVideoSelect");
@@ -1094,14 +1387,14 @@
     if (state.externalAiVideo && !topVids.some((v) => v.video_id === state.externalAiVideo.video_id)) {
       const ev = state.externalAiVideo;
       optionsHtml.push(
-        `<option value="${esc(ev.video_id)}">[Từ Keyword Search] ${esc(ev.title)} (${esc(ev.channel_name)})</option>`
+        `<option value="${esc(ev.video_id)}">[Từ Nghiên cứu từ khóa] ${esc(ev.title)} (${esc(ev.channel_name)})</option>`
       );
     }
 
     topVids.forEach((v) => {
-      const cachePrefix = v.has_ai_cache ? "[Đã Cache AI] " : "";
+      const cachePrefix = v.has_ai_cache ? "[Đã lưu AI] " : "";
       optionsHtml.push(
-        `<option value="${esc(v.video_id)}">${cachePrefix}[${Number(v.outlier_score).toFixed(2)}x] ${esc(v.title)} (${esc(v.channel_name)})</option>`
+        `<option value="${esc(v.video_id)}">${cachePrefix}[Gấp ${Number(v.outlier_score).toFixed(2)} lần] ${esc(v.title)} (${esc(v.channel_name)})</option>`
       );
     });
 
@@ -1146,13 +1439,12 @@
     card.classList.remove("hidden");
     $("aiThumbImg").src = v.thumbnail;
     $("aiOutlierBadge").className = `px-2 py-0.5 rounded text-xs font-semibold font-mono-num ${outlierBadgeClass(v.outlier_score)}`;
-    $("aiOutlierBadge").textContent = `${Number(v.outlier_score || 1).toFixed(2)}x Outlier`;
-    $("aiViewsBadge").textContent = `${fmtNum(v.views)} views`;
+    $("aiOutlierBadge").textContent = `Đột phá gấp ${Number(v.outlier_score || 1).toFixed(2)} lần`;
+    $("aiViewsBadge").textContent = `${fmtNum(v.views)} lượt xem`;
     $("aiChannelBadge").textContent = v.channel_name;
     $("aiVideoTitleLink").textContent = v.title;
     $("aiVideoTitleLink").href = v.url;
 
-    // Fetch cached AI analysis from SQLite
     try {
       const res = await apiFetch(`/api/ai/${encodeURIComponent(v.video_id)}`);
       renderAiCachedOutput(res.cached);
@@ -1177,7 +1469,7 @@
 
     tag.classList.remove("hidden");
     const savedTime = (cached.created_at || "").slice(0, 16).replace("T", " ");
-    tag.textContent = `SQLite Cache • ${savedTime} UTC (${cached.model_name || "Gemini"})`;
+    tag.textContent = `Đã lưu sẵn • ${savedTime} (${cached.model_name || "Gemini"})`;
 
     if (cached.transcript) {
       transBox.classList.remove("hidden");
@@ -1209,7 +1501,7 @@
     const btn = $("runHookAiBtn");
     const origHtml = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = `<span>Đang tải phụ đề & phân tích bằng ${esc(getStoredModel())}...</span>`;
+    btn.innerHTML = `<span>Đang tải phụ đề & phân tích mở đầu...</span>`;
 
     const langs = [...document.querySelectorAll(".ai-lang-cb:checked")].map((cb) => cb.value);
 
@@ -1228,11 +1520,11 @@
         }),
       });
       renderAiCachedOutput(res.cached);
-      toast(res.from_cache ? "Đã tải phân tích Hook từ SQLite Cache!" : "Đã phân tích Hook & lưu vào SQLite Cache!", "success");
+      toast(res.from_cache ? "Đã mở kết quả phân tích lưu sẵn!" : "Đã phân tích xong & lưu vào máy!", "success");
       loadOverview();
     } catch (err) {
       toast(err.message, "error");
-      if (err.message.includes("API Key")) openAiModal();
+      if (err.message.includes("API Key") || err.message.includes("Cấu hình AI")) openAiModal();
     } finally {
       btn.disabled = false;
       btn.innerHTML = origHtml;
@@ -1247,7 +1539,7 @@
     const btn = $("runThumbAiBtn");
     const origHtml = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = `<span>Đang chấm điểm Vision bằng ${esc(getStoredModel())}...</span>`;
+    btn.innerHTML = `<span>AI đang chấm điểm thiết kế ảnh bìa...</span>`;
 
     try {
       const res = await apiFetch("/api/ai/thumbnail", {
@@ -1264,11 +1556,11 @@
         }),
       });
       renderAiCachedOutput(res.cached);
-      toast(res.from_cache ? "Đã tải điểm Thumbnail từ SQLite Cache!" : "Đã chấm điểm Thumbnail & lưu vào SQLite Cache!", "success");
+      toast(res.from_cache ? "Đã mở bảng điểm ảnh bìa lưu sẵn!" : "Đã chấm điểm ảnh bìa & lưu vào máy!", "success");
       loadOverview();
     } catch (err) {
       toast(err.message, "error");
-      if (err.message.includes("API Key")) openAiModal();
+      if (err.message.includes("API Key") || err.message.includes("Cấu hình AI")) openAiModal();
     } finally {
       btn.disabled = false;
       btn.innerHTML = origHtml;
@@ -1276,11 +1568,11 @@
     }
   }
 
-  // ─── VIEW 5: Channels, Auto-Scheduler & VPH Charts ───────────────────────────
+  // ─── PHÂN HỆ 8: Quản Lý Kênh, Quét Tự Động & Biểu Đồ Tăng Trưởng ────────────
   function renderTrackedChannelsPanel() {
     const box = $("trackedChannelsList");
     if (!state.channels.length) {
-      box.innerHTML = `<div class="p-6 text-center text-xs text-slate-500">Chưa theo dõi kênh nào. Nhập @handle ở ô phía trên để bắt đầu.</div>`;
+      box.innerHTML = `<div class="p-6 text-center text-xs text-slate-500">Chưa theo dõi kênh nào. Nhập @tên_kênh ở ô phía trên để bắt đầu.</div>`;
       return;
     }
 
@@ -1294,7 +1586,7 @@
         </div>
         <button type="button" data-del-channel="${esc(ch.channel_id)}" data-del-name="${esc(ch.channel_name)}"
           class="px-2.5 py-1 rounded bg-rose-500/10 hover:bg-rose-600 text-xs font-medium text-rose-400 hover:text-white border border-rose-500/25 transition shrink-0">
-          Xóa
+          Xóa kênh
         </button>
       </div>
     `).join("");
@@ -1312,32 +1604,33 @@
 
     if (sc.running) {
       dot.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Đang bật`;
-      sub.textContent = sc.is_scraping ? "Đang quét ngầm..." : `Lần tới: ${sc.next_run_utc || "..."}`;
+      sub.textContent = sc.is_scraping ? "Đang quét ngầm..." : `Lần kế: ${sc.next_run_utc || "..."}`;
       badge.className = "px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
-      badge.textContent = sc.is_scraping ? "Đang quét..." : `Đang chạy (${sc.interval_minutes}p/lần)`;
+      badge.textContent = sc.is_scraping ? "Đang cập nhật..." : `Đang chạy (${sc.interval_minutes} phút/lần)`;
       btn.className = "px-4 py-2 rounded-md bg-rose-600 hover:bg-rose-500 text-sm font-semibold text-white";
-      btn.textContent = "Tắt Auto-Scheduler";
-      nextBox.textContent = sc.next_run_utc ? `Mốc quét tự động kế tiếp: ${sc.next_run_utc}` : "Đang thực thi chu kỳ quét...";
+      btn.textContent = "Tắt quét tự động";
+      nextBox.textContent = sc.next_run_utc ? `Lần tự động cập nhật kế tiếp: ${sc.next_run_utc}` : "Đang tiến hành quét dữ liệu...";
     } else {
-      dot.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-500"></span> Tắt`;
-      sub.textContent = "Bấm mục Kênh & Auto-VPH để bật";
+      dot.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-500"></span> Đang tắt`;
+      sub.textContent = "Vào Quản lý kênh để bật";
       badge.className = "px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-400";
       badge.textContent = "Đang tắt";
       btn.className = "px-4 py-2 rounded-md bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white";
-      btn.textContent = "Bật Auto-Scheduler";
-      nextBox.textContent = "Bật để tự động ghi nhận biến động lượt xem mỗi giờ.";
+      btn.textContent = "Bật quét tự động";
+      nextBox.textContent = "Bật chế độ này để máy tự động ghi nhận tốc độ tăng lượt xem mỗi giờ.";
     }
 
     const runs = sc.recent_runs || [];
     $("schedRunsHistory").innerHTML = runs.length
       ? runs.map((r) => {
           const t = (r.finished_at || r.started_at || "").slice(0, 16).replace("T", " ");
+          const stText = r.status === "completed" ? "Hoàn tất" : (r.status === "running" ? "Đang chạy" : r.status);
           return `<div class="flex items-center justify-between py-1 border-b border-[#1f2a40]/50">
-            <span class="font-mono-num">${esc(t)} UTC</span>
-            <span>${r.channels_ok}/${r.channels_total} kênh (${r.videos_saved} vids) • <strong class="text-slate-300">${esc(r.status)}</strong></span>
+            <span class="font-mono-num">${esc(t)}</span>
+            <span>${r.channels_ok}/${r.channels_total} kênh (${r.videos_saved} video) • <strong class="text-slate-300">${esc(stText)}</strong></span>
           </div>`;
         }).join("")
-      : `<div class="text-slate-500">Chưa có lịch sử chạy tự động.</div>`;
+      : `<div class="text-slate-500">Chưa có lịch sử quét tự động.</div>`;
   }
 
   async function loadVphHistoryChart(videoId) {
@@ -1360,7 +1653,7 @@
         data: {
           labels,
           datasets: [{
-            label: "Tốc độ VPH (View/giờ)",
+            label: "Tốc độ tăng (Lượt xem / giờ)",
             data: vphVals,
             borderColor: "#f59e0b",
             backgroundColor: "rgba(245, 158, 11, 0.14)",
@@ -1405,13 +1698,13 @@
         },
       });
     } catch (err) {
-      toast(`Lỗi tải biểu đồ VPH: ${err.message}`, "error");
+      toast(`Lỗi tải biểu đồ tăng trưởng: ${err.message}`, "error");
     }
   }
 
-  // ─── Channel & Modal Actions ─────────────────────────────────────────────────
+  // ─── Thao tác Kênh & Hộp thoại ───────────────────────────────────────────────
   async function addCompetitorChannel(channelInput, maxVideos = 40) {
-    toast(`Đang quét kênh ${channelInput} bằng yt-dlp...`, "info");
+    toast(`Đang quét dữ liệu kênh ${channelInput}...`, "info");
     const res = await apiFetch("/api/channels", {
       method: "POST",
       body: JSON.stringify({ channel_input: channelInput, max_videos: Number(maxVideos) }),
@@ -1431,20 +1724,17 @@
     $("aiConfigModal").classList.add("hidden");
   }
 
-  // ─── Event Listeners Wiring ──────────────────────────────────────────────────
+  // ─── Gắn Sự Kiện Tương Tác ───────────────────────────────────────────────────
   function bindEvents() {
-    // Mobile nav toggle
     $("mobileMenuBtn").addEventListener("click", () => {
       $("navContainer").classList.toggle("hidden");
       $("navContainer").classList.toggle("flex");
     });
 
-    // Left rail navigation
     document.querySelectorAll(".nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => switchView(btn.dataset.view));
     });
 
-    // Header buttons
     $("quickAddChannelBtn").addEventListener("click", () => {
       switchView("channels");
       $("channelUrlInput").focus();
@@ -1457,13 +1747,13 @@
     $("quickRefreshBtn").addEventListener("click", async () => {
       const btn = $("quickRefreshBtn");
       btn.disabled = true;
-      toast("Đang quét lại toàn bộ kênh để cập nhật VPH...", "info");
+      toast("Đang cập nhật lượt xem mới nhất của toàn bộ kênh...", "info");
       try {
         const res = await apiFetch("/api/channels/refresh", {
           method: "POST",
           body: JSON.stringify({ max_videos: 40 }),
         });
-        toast(`Đã cập nhật VPH: ${res.summary.channels_ok}/${res.summary.channels_total} kênh!`, "success");
+        toast(`Đã cập nhật lượt xem/giờ cho ${res.summary.channels_ok}/${res.summary.channels_total} kênh!`, "success");
         await loadOverview();
       } catch (err) {
         toast(err.message, "error");
@@ -1472,7 +1762,7 @@
       }
     });
 
-    // AI Modal
+    // Hộp thoại cài đặt AI
     $("openAiConfigBtn").addEventListener("click", openAiModal);
     $("closeAiModalBtn").addEventListener("click", closeAiModal);
     $("cancelAiModalBtn").addEventListener("click", closeAiModal);
@@ -1481,7 +1771,7 @@
       localStorage.setItem("vidiq_local_gemini_model", $("modalModelSelect").value);
       updateApiKeyIndicator();
       closeAiModal();
-      toast("Đã lưu cấu hình Gemini AI trên trình duyệt!", "success");
+      toast("Đã lưu mã khóa kết nối AI trên trình duyệt!", "success");
     });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !$("aiConfigModal").classList.contains("hidden")) {
@@ -1489,7 +1779,7 @@
       }
     });
 
-    // Filters
+    // Bộ lọc Video đột phá
     $("filterChannelSelect").addEventListener("change", loadOverview);
     $("filterMinOutlier").addEventListener("change", loadOverview);
     $("filterSortSelect").addEventListener("change", loadOverview);
@@ -1498,7 +1788,6 @@
       searchDebounce = setTimeout(loadOverview, 260);
     });
 
-    // Grid / Table toggle
     $("modeGridBtn").addEventListener("click", () => {
       state.displayMode = "grid";
       $("modeGridBtn").className = "px-2.5 py-1.5 rounded text-xs font-medium bg-[#172033] text-white flex items-center gap-1";
@@ -1512,7 +1801,7 @@
       renderOutliersList();
     });
 
-    // Delegated clicks across cards & tables
+    // Sự kiện ủy quyền trên toàn trang
     document.body.addEventListener("click", async (e) => {
       const openAiBtn = e.target.closest("[data-action='open-ai']");
       if (openAiBtn) {
@@ -1548,16 +1837,14 @@
 
       const kwPill = e.target.closest(".kw-quick-pill");
       if (kwPill) {
-        const kw = kwPill.dataset.kw;
-        runKeywordInspection(kw, $("kwForceRefreshCheck").checked);
+        runKeywordInspection(kwPill.dataset.kw, $("kwForceRefreshCheck").checked);
         return;
       }
 
       const inspectKwBtn = e.target.closest("[data-inspect-kw]");
       if (inspectKwBtn) {
-        const kw = inspectKwBtn.dataset.inspectKw;
         switchView("keywords");
-        runKeywordInspection(kw, false);
+        runKeywordInspection(inspectKwBtn.dataset.inspectKw, false);
         return;
       }
 
@@ -1584,7 +1871,7 @@
         } catch (err) {
           toast(err.message, "error");
           trackBtn.disabled = false;
-          trackBtn.textContent = "+ Theo dõi";
+          trackBtn.textContent = "+ Theo dõi kênh";
         }
         return;
       }
@@ -1593,7 +1880,7 @@
       if (delBtn) {
         const cid = delBtn.dataset.delChannel;
         const cname = delBtn.dataset.delName;
-        if (!window.confirm(`Xóa kênh "${cname}" và toàn bộ dữ liệu snapshot của kênh này?`)) return;
+        if (!window.confirm(`Bạn có chắc muốn xóa kênh "${cname}" khỏi danh sách theo dõi?`)) return;
         try {
           await apiFetch(`/api/channels/${encodeURIComponent(cid)}`, { method: "DELETE" });
           toast(`Đã xóa kênh ${cname}.`, "info");
@@ -1620,7 +1907,7 @@
             method: "PATCH",
             body: JSON.stringify({ status: newSt }),
           });
-          toast(newSt === "saved" ? "Đã lưu vào kho ý tưởng!" : "Đã cập nhật trạng thái ý tưởng.", "success");
+          toast(newSt === "saved" ? "Đã lưu vào danh sách làm video!" : "Đã cập nhật trạng thái ý tưởng.", "success");
           await loadDailyIdeas();
         } catch (err) {
           toast(err.message, "error");
@@ -1647,7 +1934,7 @@
       }
     });
 
-    // Daily Ideas generator & blueprint buttons
+    // Ý tưởng & Kịch bản
     $("generateIdeasForm").addEventListener("submit", handleGenerateDailyIdeas);
     $("regenerateBlueprintBtn").addEventListener("click", () => {
       if (state.activeBlueprintIdeaId) {
@@ -1659,19 +1946,19 @@
       if (!tags) return;
       try {
         await navigator.clipboard.writeText(tags);
-        toast("Đã copy toàn bộ Tags chuẩn SEO vào Clipboard!", "success");
+        toast("Đã sao chép toàn bộ thẻ từ khóa!", "success");
       } catch (_) {
-        toast("Không thể truy cập Clipboard tự động.", "error");
+        toast("Trình duyệt chặn sao chép tự động.", "error");
       }
     });
 
-    // Keyword Inspector form
+    // Nghiên cứu từ khóa
     $("kwSearchForm").addEventListener("submit", (e) => {
       e.preventDefault();
       runKeywordInspection($("kwSearchInput").value, $("kwForceRefreshCheck").checked);
     });
 
-    // Video Deep Spy form & copy handlers
+    // Soi thẻ từ khóa ẩn
     $("spySearchForm").addEventListener("submit", (e) => {
       e.preventDefault();
       runVideoDeepSpy($("spyVideoInput").value, $("spyForceRefreshCheck").checked);
@@ -1679,14 +1966,14 @@
     $("spyCopyTagsBtn").addEventListener("click", async () => {
       const tags = $("spyCopyTagsBtn").dataset.tags || "";
       if (!tags) {
-        toast("Video này không có thẻ Tag ẩn để copy.", "info");
+        toast("Video này không có thẻ từ khóa nào để sao chép.", "info");
         return;
       }
       try {
         await navigator.clipboard.writeText(tags);
-        toast("Đã copy toàn bộ Tags ẩn của đối thủ vào Clipboard!", "success");
+        toast("Đã sao chép toàn bộ thẻ từ khóa ẩn của đối thủ!", "success");
       } catch (_) {
-        toast("Không thể truy cập Clipboard tự động.", "error");
+        toast("Trình duyệt chặn sao chép tự động.", "error");
       }
     });
     $("runSpyBoostBtn").addEventListener("click", triggerSpyAiBoost);
@@ -1695,18 +1982,81 @@
       if (!tags) return;
       try {
         await navigator.clipboard.writeText(tags);
-        toast("Đã copy Gói Tags nâng cấp vào Clipboard!", "success");
+        toast("Đã sao chép gói thẻ từ khóa tối ưu mới!", "success");
       } catch (_) {
-        toast("Không thể truy cập Clipboard tự động.", "error");
+        toast("Trình duyệt chặn sao chép tự động.", "error");
       }
     });
 
-    // AI Coach actions
+    // Ướm thử & So sánh Ảnh bìa A/B
+    $("abModeSelect").addEventListener("change", (e) => {
+      state.abTest.mode = e.target.value;
+      $("abCompetitorPickerBox").classList.toggle("hidden", state.abTest.mode !== "competitor");
+      $("abCustomPickerBox").classList.toggle("hidden", state.abTest.mode !== "custom");
+      updateAbPreviewBoxes();
+    });
+    $("abCompetitorVideoSelect").addEventListener("change", updateAbPreviewBoxes);
+    $("abTitleA").addEventListener("input", renderYoutubeHomeSimulator);
+    $("abChannelName").addEventListener("input", renderYoutubeHomeSimulator);
+    $("abTitleB").addEventListener("input", renderYoutubeHomeSimulator);
+    $("abUrlA").addEventListener("input", () => {
+      state.abTest.imageA = "";
+      updateAbPreviewBoxes();
+    });
+    $("abUrlB").addEventListener("input", () => {
+      state.abTest.imageB = "";
+      updateAbPreviewBoxes();
+    });
+    $("abFileA").addEventListener("change", (e) => {
+      readFileInputAsDataUrl(e.target.files?.[0], (dataUrl) => {
+        state.abTest.imageA = dataUrl;
+        $("abUrlA").value = "";
+        updateAbPreviewBoxes();
+      });
+    });
+    $("abFileB").addEventListener("change", (e) => {
+      readFileInputAsDataUrl(e.target.files?.[0], (dataUrl) => {
+        state.abTest.imageB = dataUrl;
+        $("abUrlB").value = "";
+        updateAbPreviewBoxes();
+      });
+    });
+    $("simThemeDarkBtn").addEventListener("click", () => {
+      state.abTest.simTheme = "dark";
+      $("simThemeDarkBtn").className = "px-2.5 py-1 rounded bg-[#172033] text-white font-medium";
+      $("simThemeLightBtn").className = "px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 font-medium";
+      renderYoutubeHomeSimulator();
+    });
+    $("simThemeLightBtn").addEventListener("click", () => {
+      state.abTest.simTheme = "light";
+      $("simThemeLightBtn").className = "px-2.5 py-1 rounded bg-[#172033] text-white font-medium";
+      $("simThemeDarkBtn").className = "px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 font-medium";
+      renderYoutubeHomeSimulator();
+    });
+    $("simDeviceDesktopBtn").addEventListener("click", () => {
+      state.abTest.simDevice = "desktop";
+      $("simDeviceDesktopBtn").className = "px-2.5 py-1 rounded bg-[#172033] text-white font-medium";
+      $("simDeviceMobileBtn").className = "px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 font-medium";
+      renderYoutubeHomeSimulator();
+    });
+    $("simDeviceMobileBtn").addEventListener("click", () => {
+      state.abTest.simDevice = "mobile";
+      $("simDeviceMobileBtn").className = "px-2.5 py-1 rounded bg-[#172033] text-white font-medium";
+      $("simDeviceDesktopBtn").className = "px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 font-medium";
+      renderYoutubeHomeSimulator();
+    });
+    $("simShuffleBtn").addEventListener("click", () => {
+      state.abTest.draftSlotIndex = (state.abTest.draftSlotIndex + 1) % 5;
+      renderYoutubeHomeSimulator();
+    });
+    $("runAbBattleBtn").addEventListener("click", runThumbnailAbBattle);
+
+    // Phân tích Mở đầu & Ảnh bìa AI
     $("aiVideoSelect").addEventListener("change", onAiVideoSelectionChange);
     $("runHookAiBtn").addEventListener("click", triggerHookAnalysis);
     $("runThumbAiBtn").addEventListener("click", triggerThumbAnalysis);
 
-    // Add channel form
+    // Quản lý kênh
     $("addChannelForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = $("submitAddChannelBtn");
@@ -1725,7 +2075,6 @@
       }
     });
 
-    // Scheduler toggle
     $("toggleSchedulerBtn").addEventListener("click", async () => {
       const isRunning = Boolean(state.scheduler && state.scheduler.running);
       const interval = Number($("schedIntervalInput").value || 60);
@@ -1740,19 +2089,18 @@
         });
         state.scheduler = sc;
         renderSchedulerStatus();
-        toast(sc.running ? `Đã bật Auto-Scheduler (${sc.interval_minutes} phút/lần)!` : "Đã tắt Auto-Scheduler.", "success");
+        toast(sc.running ? `Đã bật quét tự động (${sc.interval_minutes} phút/lần)!` : "Đã tắt quét tự động.", "success");
       } catch (err) {
         toast(err.message, "error");
       }
     });
 
-    // VPH History selector
     $("vphHistoryVideoSelect").addEventListener("change", (e) => {
       loadVphHistoryChart(e.target.value);
     });
   }
 
-  // ─── Bootstrap ───────────────────────────────────────────────────────────────
+  // ─── Khởi động ───────────────────────────────────────────────────────────────
   document.addEventListener("DOMContentLoaded", () => {
     bindEvents();
     refreshIcons();

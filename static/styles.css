@@ -171,3 +171,36 @@ body {
 .gauge-arc {
   transition: stroke-dashoffset 650ms cubic-bezier(0.22, 1, 0.36, 1), stroke 300ms ease;
 }
+
+/* YouTube Home Feed Simulator Themes */
+.yt-sim-dark {
+  background-color: #0f0f0f;
+  color: #f1f1f1;
+  border: 1px solid #272727;
+}
+.yt-sim-dark .yt-sim-title {
+  color: #f1f1f1;
+}
+.yt-sim-dark .yt-sim-meta {
+  color: #aaaaaa;
+}
+.yt-sim-dark .yt-sim-avatar {
+  background-color: #272727;
+  color: #e5e5e5;
+}
+
+.yt-sim-light {
+  background-color: #ffffff;
+  color: #0f0f0f;
+  border: 1px solid #e5e5e5;
+}
+.yt-sim-light .yt-sim-title {
+  color: #0f0f0f;
+}
+.yt-sim-light .yt-sim-meta {
+  color: #606060;
+}
+.yt-sim-light .yt-sim-avatar {
+  background-color: #e5e7eb;
+  color: #1f2937;
+}

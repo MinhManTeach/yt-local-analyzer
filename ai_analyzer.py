@@ -1,3 +1,4 @@
+import base64
 import json
 import urllib.request
 from typing import Dict, List, Tuple
@@ -315,4 +316,95 @@ Trả về JSON gồm đúng 4 trường:
         "optimized_desc_intro": str(data.get("optimized_desc_intro", "")).strip(),
         "optimized_tags": tags,
         "strategy_notes": [str(n).strip() for n in notes if str(n).strip()],
+    }
+
+
+def resolve_image_source_to_bytes(image_source: str) -> Tuple[bytes, str]:
+    """Đọc dữ liệu ảnh từ chuỗi Base64 Data URI (upload từ máy) hoặc đường dẫn URL."""
+    src = (image_source or "").strip()
+    if not src:
+        raise ValueError("Thiếu dữ liệu ảnh bìa để phân tích.")
+
+    if src.startswith("data:"):
+        header, _, b64_data = src.partition(",")
+        if not b64_data:
+            raise ValueError("Định dạng ảnh tải lên không hợp lệ.")
+        mime_type = "image/jpeg"
+        if ";" in header and ":" in header:
+            mime_type = header.split(":", 1)[1].split(";", 1)[0] or "image/jpeg"
+        return base64.b64decode(b64_data), mime_type
+
+    return download_image_bytes(src)
+
+
+def compare_thumbnails_ab(
+    api_key: str,
+    title_a: str,
+    image_a_source: str,
+    label_a: str,
+    title_b: str,
+    image_b_source: str,
+    label_b: str,
+    model_name: str = "gemini-3.8-flash",
+) -> Dict:
+    """
+    Đặt 2 phương án Ảnh bìa (A và B — hoặc Ảnh của bạn vs Ảnh đối thủ) cạnh nhau
+    và dùng Gemini Vision chấm điểm đối kháng xem người xem sẽ bấm vào ảnh nào trước.
+    """
+    client = genai.Client(api_key=api_key)
+
+    bytes_a, mime_a = resolve_image_source_to_bytes(image_a_source)
+    bytes_b, mime_b = resolve_image_source_to_bytes(image_b_source)
+
+    prompt = f"""
+Bạn là chuyên gia thiết kế Ảnh bìa (Thumbnail) YouTube và tối ưu tỷ lệ người xem bấm vào video.
+
+Tôi gửi cho bạn 2 bức ảnh bìa theo đúng thứ tự:
+- **Ảnh thứ nhất ({label_a} — Phương án A):** đi kèm tiêu đề: "{title_a}"
+- **Ảnh thứ hai ({label_b} — Phương án B):** đi kèm tiêu đề: "{title_b}"
+
+Hãy đặt mình vào vị trí một người xem lướt trang chủ YouTube trên cả máy tính và điện thoại (chỉ có 0.5 giây để quyết định bấm vào video nào).
+Trả lời hoàn toàn bằng Tiếng Việt dễ hiểu, thực tế, tránh thuật ngữ tiếng Anh khó hiểu.
+
+Trả về đúng định dạng JSON gồm các trường sau:
+- "winner": Chỉ nhận giá trị "A" hoặc "B".
+- "score_a": Số nguyên từ 10 đến 99 chấm điểm tổng thể cho Phương án A.
+- "score_b": Số nguyên từ 10 đến 99 chấm điểm tổng thể cho Phương án B.
+- "win_reason": 2 câu ngắn gọn giải thích vì sao phương án thắng cuộc lại hút mắt và dễ được bấm vào hơn.
+- "criteria": Mảng gồm đúng 4 tiêu chí so sánh, mỗi phần tử có dạng {{"name": "...", "score_a": 85, "score_b": 78, "comment": "..."}} theo 4 khía cạnh:
+  1. "Điểm nhấn chủ thể trong nửa giây đầu"
+  2. "Màu sắc & Độ nổi bật trên nền tối / sáng"
+  3. "Chữ trên ảnh (Độ dễ đọc trên màn hình điện thoại)"
+  4. "Độ gợi tò mò & Ăn khớp với tiêu đề"
+- "improvements": Mảng gồm 3 lời khuyên cụ thể, dễ làm ngay để chỉnh sửa ảnh bìa của người dùng (Phương án A) đạt hiệu quả bấm cao nhất.
+"""
+
+    response = client.models.generate_content(
+        model=model_name,
+        contents=[
+            "Ảnh thứ nhất (Phương án A):",
+            types.Part.from_bytes(data=bytes_a, mime_type=mime_a),
+            "Ảnh thứ hai (Phương án B):",
+            types.Part.from_bytes(data=bytes_b, mime_type=mime_b),
+            prompt,
+        ],
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+        ),
+    )
+
+    parsed = json.loads(response.text)
+    winner = str(parsed.get("winner", "A")).strip().upper()
+    if winner not in {"A", "B"}:
+        winner = "A" if int(parsed.get("score_a", 80)) >= int(parsed.get("score_b", 75)) else "B"
+
+    return {
+        "winner": winner,
+        "label_a": label_a,
+        "label_b": label_b,
+        "score_a": max(1, min(99, int(parsed.get("score_a", 80)))),
+        "score_b": max(1, min(99, int(parsed.get("score_b", 75)))),
+        "win_reason": str(parsed.get("win_reason", "")).strip(),
+        "criteria": parsed.get("criteria") if isinstance(parsed.get("criteria"), list) else [],
+        "improvements": [str(x).strip() for x in (parsed.get("improvements") or []) if str(x).strip()],
     }

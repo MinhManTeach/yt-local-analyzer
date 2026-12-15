@@ -112,6 +112,17 @@ class VideoSpyBoostRequest(BaseModel):
     force_refresh: bool = False
 
 
+class ThumbnailABTestRequest(BaseModel):
+    title_a: str
+    image_a: str
+    label_a: str = "Phương án A (Của bạn)"
+    title_b: str
+    image_b: str
+    label_b: str = "Phương án B"
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+
+
 def _resolve_api_key(provided_key: str) -> str:
     key = (provided_key or "").strip() or os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
@@ -533,6 +544,32 @@ def boost_video_seo_with_ai(req: VideoSpyBoostRequest):
         return {"ai_boost": boost_data, "from_cache": False}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi khi chạy AI SEO Boost: {exc}") from exc
+
+
+# ─── Thumbnail Preview & A/B Vision Battle API ────────────────────────────────
+
+@app.post("/api/ab-test/evaluate")
+def evaluate_thumbnail_ab_battle(req: ThumbnailABTestRequest):
+    api_key = _resolve_api_key(req.api_key)
+    if not req.image_a.strip() or not req.image_b.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Vui lòng cung cấp đủ 2 ảnh bìa (Phương án A và Phương án B hoặc chọn 1 video đối thủ để so sánh).",
+        )
+    try:
+        result = ai_analyzer.compare_thumbnails_ab(
+            api_key=api_key,
+            title_a=req.title_a.strip() or "Video dự kiến",
+            image_a_source=req.image_a.strip(),
+            label_a=req.label_a.strip() or "Phương án A",
+            title_b=req.title_b.strip() or "Phương án đối chiếu",
+            image_b_source=req.image_b.strip(),
+            label_b=req.label_b.strip() or "Phương án B",
+            model_name=req.model_name,
+        )
+        return {"ok": True, "result": result}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi chấm điểm so sánh 2 ảnh bìa: {exc}") from exc
 
 
 if __name__ == "__main__":
