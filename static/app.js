@@ -29,7 +29,12 @@
       vphViews: null,
       auditDuration: null,
       auditPattern: null,
+      myCompDuration: null,
+      myCompPattern: null,
     },
+    googleAuth: null,
+    activeMyChannelId: "",
+    myAiPlanMd: "",
   };
 
   const VIEW_TITLES = {
@@ -41,6 +46,7 @@
     "niche-kw": "15 Từ Khóa Xu Hướng Trong Nhóm Video Đột Phá",
     audit: "Kiểm Toán Kênh Đối Thủ — Khung Thời Lượng Vàng & Tỷ Lệ Thắng",
     ai: "Phân Tích Cách Mở Đầu Video & Chấm Điểm Ảnh Bìa (AI)",
+    "my-channel": "Kênh Của Tôi (Google) & Đề Xuất Tối Ưu Tăng Trưởng",
     channels: "Quản Lý Kênh Đối Thủ, Quét Tự Động & Biểu Đồ Tăng Trưởng",
   };
 
@@ -181,6 +187,8 @@
       renderYoutubeHomeSimulator();
     } else if (viewName === "audit") {
       loadChannelAudit();
+    } else if (viewName === "my-channel") {
+      loadMyChannelView();
     } else if (viewName === "channels") {
       const sel = $("vphHistoryVideoSelect");
       if (sel && sel.value) {
@@ -2313,6 +2321,913 @@
     $("vphHistoryVideoSelect").addEventListener("change", (e) => {
       loadVphHistoryChart(e.target.value);
     });
+
+    bindMyChannelEvents();
+  }
+
+  // ─── Phân hệ 10: Google Login, Chọn Kênh & Tối Ưu So Với Đối Thủ ────────────
+  async function loadGoogleAuthStatus() {
+    try {
+      const data = await apiFetch("/api/auth/google/status");
+      state.googleAuth = data;
+      renderGoogleAuthHeader();
+      renderMyChannelAuthSection();
+      return data;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function renderGoogleAuthHeader() {
+    const auth = state.googleAuth;
+    const labelEl = $("headerGoogleLabel");
+    const btnEl = $("headerGoogleBtn");
+    if (!labelEl || !btnEl) return;
+
+    if (auth && auth.signed_in && auth.selected_channel) {
+      labelEl.textContent = auth.selected_channel.title;
+      btnEl.title = `Đã đăng nhập: ${auth.user?.email || ""}`;
+    } else if (auth && auth.signed_in) {
+      labelEl.textContent = auth.user?.name || "Đã đăng nhập Google";
+    } else {
+      labelEl.textContent = "Đăng nhập Google";
+    }
+  }
+
+  function renderMyChannelAuthSection() {
+    const auth = state.googleAuth;
+    if (!auth) return;
+
+    const uriEl = $("googleRedirectUriText");
+    if (uriEl) {
+      uriEl.textContent = `${window.location.origin}/api/auth/google/callback`;
+    }
+
+    const setupBox = $("googleOauthSetupBox");
+    const signInBtn = $("googleSignInBtn");
+    const signOutBtn = $("googleSignOutBtn");
+    const signedInBox = $("myChannelSignedInBox");
+    const analyticsArea = $("myChannelAnalyticsArea");
+
+    if (!auth.has_oauth_config && !auth.signed_in) {
+      setupBox.classList.remove("hidden");
+    }
+
+    const channels = auth.channels || [];
+    if (auth.signed_in) {
+      signInBtn.classList.add("hidden");
+      signOutBtn.classList.remove("hidden");
+      signedInBox.classList.remove("hidden");
+      $("syncMyChannelBtn")?.classList.remove("hidden");
+
+      $("googleUserName").textContent = auth.user?.name || "Tài khoản Google";
+      $("googleUserEmail").textContent = auth.user?.email || "";
+      $("googleUserAvatar").src = auth.user?.picture || "";
+    } else {
+      signInBtn.classList.remove("hidden");
+      signOutBtn.classList.add("hidden");
+      $("syncMyChannelBtn")?.classList.add("hidden");
+      if (channels.length) {
+        signedInBox.classList.remove("hidden");
+        $("googleUserName").textContent = "Chưa đăng nhập Google (Đang xem dữ liệu đã lưu)";
+        $("googleUserEmail").textContent = "Đăng nhập Google mới để đồng bộ thêm kênh khác";
+        $("googleUserAvatar").src = "";
+      } else {
+        signedInBox.classList.add("hidden");
+      }
+    }
+
+    const sel = $("myChannelSelect");
+    if (!channels.length) {
+      sel.innerHTML = `<option value="">Chưa có kênh YouTube nào được lưu</option>`;
+      $("selectedMyChannelCard").classList.add("hidden");
+      analyticsArea.classList.add("hidden");
+      state.activeMyChannelId = "";
+    } else {
+      if (!state.activeMyChannelId || !channels.some((c) => c.channel_id === state.activeMyChannelId)) {
+        state.activeMyChannelId = auth.selected_channel_id || channels[0].channel_id;
+      }
+      sel.innerHTML = channels
+        .map(
+          (c) =>
+            `<option value="${esc(c.channel_id)}" ${c.channel_id === state.activeMyChannelId ? "selected" : ""}>${esc(c.title)} (${fmtCompact(c.subscriber_count)} sub • ${fmtNum(c.video_count)} video${c.google_email ? ` • ${c.google_email}` : ""})</option>`
+        )
+        .join("");
+
+      const activeCh = channels.find((c) => c.channel_id === state.activeMyChannelId) || channels[0];
+      if (activeCh) {
+        $("selectedMyChannelCard").classList.remove("hidden");
+        $("myChannelThumb").src = activeCh.thumbnail || "";
+        $("myChannelTitle").textContent = activeCh.title;
+        $("myChannelHandle").textContent = activeCh.custom_url || activeCh.channel_id;
+        $("myChannelSubs").textContent = fmtNum(activeCh.subscriber_count);
+        $("myChannelTotals").textContent = `${fmtCompact(activeCh.view_count)} views • ${fmtNum(activeCh.video_count)} video`;
+        analyticsArea.classList.remove("hidden");
+      }
+    }
+  }
+
+  async function loadMyChannelView() {
+    const auth = await loadGoogleAuthStatus();
+    if (auth && (auth.selected_channel_id || (auth.channels && auth.channels.length))) {
+      await loadMyChannelComparison();
+    }
+    refreshIcons();
+  }
+
+  async function loadMyChannelComparison() {
+    const compId = $("myCompareCompetitorSelect")?.value || "ALL";
+    const myCid = state.activeMyChannelId || "";
+    try {
+      const data = await apiFetch(
+        `/api/my-channel/compare?competitor_channel_id=${encodeURIComponent(compId)}&my_channel_id=${encodeURIComponent(myCid)}`
+      );
+      const compSelect = $("myCompareCompetitorSelect");
+      if (compSelect && data.competitor_channels) {
+        const currentVal = compSelect.value || "ALL";
+        compSelect.innerHTML =
+          `<option value="ALL">Tất cả kênh đối thủ (${data.competitor_channels.length})</option>` +
+          data.competitor_channels
+            .map((c) => `<option value="${esc(c.channel_id)}">${esc(c.channel_name)}</option>`)
+            .join("");
+        compSelect.value = currentVal;
+      }
+
+      renderMyChannelComparison(data.comparison);
+      renderMyAiPlan(data.ai_plan);
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  function renderMyChannelComparison(cmp) {
+    if (!cmp) return;
+    const my = cmp.kpis?.my || {};
+    const comp = cmp.kpis?.competitors || {};
+
+    const kpiCards = [
+      {
+        label: "Trung vị Lượt xem / Video",
+        myVal: fmtNum(my.median_views),
+        compVal: cmp.has_competitors ? fmtNum(comp.median_views) : "—",
+        sub: `TB của bạn: ${fmtNum(my.avg_views)}`,
+      },
+      {
+        label: "Tỷ lệ Video Đột phá (≥ 1.5x)",
+        myVal: `${my.win_rate || 0}%`,
+        compVal: cmp.has_competitors ? `${comp.win_rate || 0}%` : "—",
+        sub: `Tương tác kênh bạn: ${my.engagement_rate || 0}%`,
+      },
+      {
+        label: "Thời lượng Trung bình",
+        myVal: `${my.avg_duration_min || 0} phút`,
+        compVal: cmp.has_competitors ? `${comp.avg_duration_min || 0} phút` : "—",
+        sub: `Khung thắng của bạn: ${my.best_duration || "—"}`,
+      },
+      {
+        label: "Công thức Tiêu đề hiệu quả",
+        myVal: my.best_pattern || "—",
+        compVal: cmp.has_competitors ? comp.best_pattern || "—" : "—",
+        sub: `Độ dài TB: ${my.avg_title_len || 0} ký tự`,
+        isText: true,
+      },
+    ];
+
+    $("myCompareKpiGrid").innerHTML = kpiCards
+      .map(
+        (c) => `
+      <div class="panel-elevated p-4 space-y-1.5">
+        <div class="text-[11px] font-medium text-slate-400">${esc(c.label)}</div>
+        <div class="flex items-baseline justify-between gap-2">
+          <div>
+            <span class="text-[10px] uppercase text-blue-400 font-semibold block">Kênh bạn</span>
+            <span class="${c.isText ? "text-xs font-bold" : "text-lg font-bold font-mono"} text-slate-100">${esc(c.myVal)}</span>
+          </div>
+          <div class="text-right">
+            <span class="text-[10px] uppercase text-amber-400 font-semibold block">Đối thủ</span>
+            <span class="${c.isText ? "text-xs font-semibold" : "text-sm font-semibold font-mono"} text-slate-300">${esc(c.compVal)}</span>
+          </div>
+        </div>
+        <div class="text-[11px] text-slate-500 pt-1 border-t border-[#1f2a40]">${esc(c.sub)}</div>
+      </div>`
+      )
+      .join("");
+
+    // Biểu đồ Khung thời lượng
+    const durRows = cmp.duration_comparison || [];
+    if (state.charts.myCompDuration) state.charts.myCompDuration.destroy();
+    state.charts.myCompDuration = new Chart($("myCompDurationChart"), {
+      type: "bar",
+      data: {
+        labels: durRows.map((d) => d.bucket),
+        datasets: [
+          {
+            label: "Kênh của bạn (Views TB)",
+            data: durRows.map((d) => d.my_avg_views),
+            backgroundColor: "rgba(59, 130, 246, 0.75)",
+            borderRadius: 4,
+          },
+          {
+            label: "Đối thủ (Views TB)",
+            data: durRows.map((d) => d.comp_avg_views),
+            backgroundColor: "rgba(245, 158, 11, 0.75)",
+            borderRadius: 4,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#cbd5e1", font: { size: 11 } } } },
+        scales: {
+          x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1f2a40" } },
+          y: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1f2a40" } },
+        },
+      },
+    });
+
+    // Biểu đồ Công thức tiêu đề
+    const patRows = cmp.title_pattern_comparison || [];
+    if (state.charts.myCompPattern) state.charts.myCompPattern.destroy();
+    state.charts.myCompPattern = new Chart($("myCompPatternChart"), {
+      type: "bar",
+      data: {
+        labels: patRows.map((p) => p.pattern),
+        datasets: [
+          {
+            label: "Kênh của bạn (% Đột phá)",
+            data: patRows.map((p) => p.my_win_rate),
+            backgroundColor: "rgba(16, 185, 129, 0.75)",
+            borderRadius: 4,
+          },
+          {
+            label: "Đối thủ (% Đột phá)",
+            data: patRows.map((p) => p.comp_win_rate),
+            backgroundColor: "rgba(245, 158, 11, 0.75)",
+            borderRadius: 4,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#cbd5e1", font: { size: 11 } } } },
+        scales: {
+          x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1f2a40" } },
+          y: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1f2a40" }, suggestedMax: 100 },
+        },
+      },
+    });
+
+    // Khoảng trống từ khóa
+    const gaps = cmp.missing_opportunities || [];
+    const gapsEl = $("myKeywordGapsList");
+    if (!gaps.length) {
+      gapsEl.innerHTML = `<div class="text-xs text-slate-400">Chưa có khoảng trống từ khóa rõ rệt (hoặc hãy thêm thêm kênh đối thủ để đối chiếu).</div>`;
+    } else {
+      gapsEl.innerHTML = gaps
+        .map(
+          (g) => `
+        <button type="button" class="my-gap-kw-chip px-2.5 py-1.5 rounded-md bg-[#0b101b] hover:bg-[#172033] border border-blue-500/30 text-xs text-slate-200 flex items-center gap-1.5 transition" data-kw="${esc(g.keyword)}">
+          <span class="font-medium text-blue-300">${esc(g.keyword)}</span>
+          <span class="text-[10px] text-slate-400 font-mono">(${g.comp_outlier_hits}x • ${fmtCompact(g.comp_avg_views)} views)</span>
+        </button>`
+        )
+        .join("");
+
+      gapsEl.querySelectorAll(".my-gap-kw-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const kw = btn.dataset.kw;
+          if ($("kwSearchInput")) $("kwSearchInput").value = kw;
+          switchView("keywords");
+          toast(`Đã nạp từ khóa "${kw}" sang Nghiên cứu Từ khóa.`, "info");
+        });
+      });
+    }
+
+    // Gợi ý tối ưu nhanh từ dữ liệu
+    const recs = cmp.recommendations || [];
+    const recsEl = $("myRuleRecommendations");
+    if (!recs.length) {
+      recsEl.innerHTML = `<div class="text-xs text-slate-400">Đồng bộ thêm video hoặc thêm kênh đối thủ để nhận đề xuất tự động.</div>`;
+    } else {
+      recsEl.innerHTML = recs
+        .map((r) => {
+          const badge =
+            r.priority === "high"
+              ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/30">Ưu tiên cao</span>`
+              : `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">Gợi ý</span>`;
+          return `
+          <div class="p-3 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-slate-100">${esc(r.title)}</span>
+              ${badge}
+            </div>
+            <p class="text-[11px] text-slate-400 leading-relaxed">${esc(r.detail)}</p>
+          </div>`;
+        })
+        .join("");
+    }
+
+    // Video Top Winners & Underperformers của kênh tôi
+    const renderMiniVideoList = (list, elId, emptyMsg) => {
+      const el = $(elId);
+      if (!list || !list.length) {
+        el.innerHTML = `<div class="text-xs text-slate-400">${esc(emptyMsg)}</div>`;
+        return;
+      }
+      el.innerHTML = list
+        .map(
+          (v) => `
+        <a href="${esc(v.url)}" target="_blank" rel="noopener" class="flex items-center gap-3 p-2 rounded-lg bg-[#0b101b] hover:bg-[#172033] border border-[#1f2a40] transition">
+          <img src="${esc(v.thumbnail || "")}" alt="" class="w-24 h-14 rounded object-cover shrink-0 bg-[#172033]" />
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-medium text-slate-100 line-clamp-2">${esc(v.title)}</div>
+            <div class="mt-1 flex items-center gap-2 text-[11px] text-slate-400 font-mono">
+              <span>${fmtNum(v.views)} views</span>
+              <span>•</span>
+              <span class="${outlierBadgeClass(v.outlier_score)} px-1.5 py-0.5 rounded text-[10px]">${v.outlier_score}x</span>
+              <span>•</span>
+              <span>${v.duration_min ?? "?"} phút</span>
+            </div>
+          </div>
+        </a>`
+        )
+        .join("");
+    };
+
+    renderMiniVideoList(cmp.my_top_winners, "myTopWinnersList", "Chưa có video đột phá.");
+    renderMiniVideoList(cmp.my_underperformers, "myUnderperformersList", "Chưa có dữ liệu video.");
+  }
+
+  function formatPlanJsonToMarkdown(plan) {
+    const lines = [];
+    const diag = plan.diagnosis || {};
+    lines.push("# Kế Hoạch Tối Ưu & Phát Triển Kênh YouTube\n");
+    if (diag.summary) lines.push(`${diag.summary}\n`);
+    if (diag.strengths?.length) {
+      lines.push("## Điểm mạnh cần giữ");
+      diag.strengths.forEach((s) => lines.push(`- ${s}`));
+      lines.push("");
+    }
+    if (diag.bottlenecks?.length) {
+      lines.push("## Điểm nghẽn cần sửa");
+      diag.bottlenecks.forEach((b) => lines.push(`- ${b}`));
+      lines.push("");
+    }
+    const kt = plan.keywords_and_tags || {};
+    if (kt.niche_keywords?.length) {
+      lines.push("## Từ khóa ngách đề xuất");
+      lines.push(kt.niche_keywords.join(", ") + "\n");
+    }
+    if (kt.recommended_tags?.length) {
+      lines.push("## Bộ Thẻ Tag Kênh");
+      lines.push(kt.recommended_tags.join(", ") + "\n");
+    }
+    if (kt.thumbnail_style_rules?.length) {
+      lines.push("## Quy tắc Ảnh bìa (Thumbnail)");
+      kt.thumbnail_style_rules.forEach((r) => lines.push(`- ${r}`));
+      lines.push("");
+    }
+    if (plan.video_ideas?.length) {
+      lines.push("## Ý tưởng Video Mới (Tiêu đề + Ảnh bìa + Tags)");
+      plan.video_ideas.forEach((v, i) => {
+        lines.push(`### ${i + 1}. ${v.title}`);
+        lines.push(`- **Ảnh bìa:** ${v.thumbnail_concept} (Chữ trên ảnh: "${v.thumbnail_text || ""}")`);
+        lines.push(`- **Hook 15s đầu:** ${v.hook_angle}`);
+        lines.push(`- **Từ khóa:** ${(v.keywords || []).join(", ")}`);
+        lines.push(`- **Tags:** ${(v.tags || []).join(", ")}\n`);
+      });
+    }
+    if (plan.repackage_underperformers?.length) {
+      lines.push("## Tối ưu lại Video Hụt Hơi (Before -> After)");
+      plan.repackage_underperformers.forEach((u, i) => {
+        lines.push(`### ${i + 1}. Gốc: ${u.original_title}`);
+        (u.new_titles || []).forEach((nt, idx) => lines.push(`- **Tiêu đề mới ${idx + 1}:** ${nt}`));
+        lines.push(`- **Ảnh bìa mới:** ${u.new_thumbnail}`);
+        lines.push(`- **Tags mới:** ${(u.new_tags || []).join(", ")}\n`);
+      });
+    }
+    const dr = plan.duration_and_retention || {};
+    if (dr.target_duration) {
+      lines.push("## Thời lượng & Giữ chân");
+      lines.push(`- **Mục tiêu:** ${dr.target_duration}`);
+      lines.push(`- **Chi tiết:** ${dr.advice || ""}\n`);
+    }
+    if (plan.action_plan_30_days?.length) {
+      lines.push("## Lộ trình 30 Ngày");
+      plan.action_plan_30_days.forEach((w) => {
+        lines.push(`### ${w.week}: ${w.focus}`);
+        (w.tasks || []).forEach((t) => lines.push(`- [ ] ${t}`));
+        lines.push("");
+      });
+    }
+    return lines.join("\n");
+  }
+
+  function renderMyAiPlan(aiPlan) {
+    const contentEl = $("myAiPlanContent");
+    const exportBtn = $("exportMyPlanMdBtn");
+    const refreshBtn = $("refreshMyAiPlanBtn");
+    if (!aiPlan || !aiPlan.report_md) {
+      state.myAiPlanMd = "";
+      contentEl.innerHTML = `
+        <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] text-xs text-slate-400">
+          Bấm <strong>"Đề xuất Tối ưu Kênh bằng AI"</strong> để Gemini đọc dữ liệu kênh của bạn + đối thủ và lập kế hoạch tối ưu Tiêu đề, Ảnh bìa, Thẻ Tag, Từ khóa chi tiết.
+        </div>`;
+      exportBtn.classList.add("hidden");
+      refreshBtn.classList.add("hidden");
+      return;
+    }
+
+    const raw = String(aiPlan.report_md).trim();
+    let parsed = null;
+    if (raw.startsWith("{")) {
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (!parsed) {
+      state.myAiPlanMd = raw;
+      contentEl.innerHTML = window.marked ? window.marked.parse(raw) : `<pre>${esc(raw)}</pre>`;
+      exportBtn.classList.remove("hidden");
+      refreshBtn.classList.remove("hidden");
+      return;
+    }
+
+    state.myAiPlanMd = formatPlanJsonToMarkdown(parsed);
+    const diag = parsed.diagnosis || {};
+    const kt = parsed.keywords_and_tags || {};
+    const ideas = parsed.video_ideas || [];
+    const repacks = parsed.repackage_underperformers || [];
+    const dr = parsed.duration_and_retention || {};
+    const weeks = parsed.action_plan_30_days || [];
+    const allChannelTags = (kt.recommended_tags || []).join(", ");
+
+    contentEl.innerHTML = `
+      <div class="space-y-5">
+        <!-- 1. Chẩn đoán Tổng quan -->
+        <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-3">
+          <div class="text-xs font-semibold uppercase tracking-wider text-blue-400">1. Chẩn đoán Vị thế Kênh</div>
+          ${diag.summary ? `<p class="text-xs text-slate-200 leading-relaxed">${esc(diag.summary)}</p>` : ""}
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="p-3 rounded-md bg-emerald-500/5 border border-emerald-500/20 space-y-1.5">
+              <div class="text-xs font-semibold text-emerald-400">Điểm mạnh cần giữ</div>
+              <ul class="space-y-1 text-xs text-slate-300 list-disc list-inside">
+                ${(diag.strengths || []).map((s) => `<li>${esc(s)}</li>`).join("")}
+              </ul>
+            </div>
+            <div class="p-3 rounded-md bg-rose-500/5 border border-rose-500/20 space-y-1.5">
+              <div class="text-xs font-semibold text-rose-400">Điểm nghẽn cần khắc phục</div>
+              <ul class="space-y-1 text-xs text-slate-300 list-disc list-inside">
+                ${(diag.bottlenecks || []).map((b) => `<li>${esc(b)}</li>`).join("")}
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Từ khóa, Thẻ Tag & Quy tắc Ảnh bìa -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-semibold uppercase tracking-wider text-blue-400">2. Từ khóa Ngách &amp; Bộ Thẻ Tag Kênh</div>
+              ${allChannelTags ? `<button type="button" class="ai-copy-btn px-2.5 py-1 rounded bg-[#172033] hover:bg-[#0066ff] text-[11px] font-medium text-slate-200 transition" data-copy="${esc(allChannelTags)}">Sao chép tất cả Tags</button>` : ""}
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400 mb-1.5">Từ khóa nên tập trung (bấm để soi từ khóa):</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${(kt.niche_keywords || []).map((k) => `<button type="button" class="ai-inspect-kw-btn px-2 py-1 rounded bg-[#172033] hover:bg-blue-600/30 border border-blue-500/30 text-[11px] text-blue-300 transition" data-kw="${esc(k)}">${esc(k)}</button>`).join("")}
+              </div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400 mb-1.5">Bộ Thẻ Tag đề xuất (${(kt.recommended_tags || []).length} tags):</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${(kt.recommended_tags || []).map((t) => `<span class="px-2 py-0.5 rounded bg-[#111726] border border-[#263450] text-[11px] text-slate-300 font-mono">${esc(t)}</span>`).join("")}
+              </div>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-3">
+            <div class="text-xs font-semibold uppercase tracking-wider text-amber-400">3. Quy tắc Ảnh Bìa (Thumbnail) &amp; Thời lượng</div>
+            <ul class="space-y-1.5 text-xs text-slate-300 list-disc list-inside">
+              ${(kt.thumbnail_style_rules || []).map((r) => `<li>${esc(r)}</li>`).join("")}
+            </ul>
+            ${dr.target_duration ? `
+              <div class="pt-2 border-t border-[#1f2a40] space-y-1">
+                <div class="text-xs font-semibold text-emerald-400">Thời lượng mục tiêu: ${esc(dr.target_duration)}</div>
+                <p class="text-[11px] text-slate-400 leading-relaxed">${esc(dr.advice || "")}</p>
+              </div>
+            ` : ""}
+          </div>
+        </div>
+
+        <!-- 3. Ý tưởng Video Mới (Tiêu đề + Ảnh bìa + Hook + Tags) -->
+        <div class="space-y-2.5">
+          <div class="text-xs font-semibold uppercase tracking-wider text-emerald-400">4. Đề xuất Video Mới (Tiêu đề • Ảnh bìa • Hook • Tags)</div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            ${ideas.map((v, idx) => {
+              const tagsStr = (v.tags || []).join(", ");
+              return `
+              <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] flex flex-col justify-between gap-2.5">
+                <div class="space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="text-sm font-semibold text-slate-100">${idx + 1}. ${esc(v.title)}</div>
+                  </div>
+                  <div class="p-2.5 rounded bg-[#111726] border border-amber-500/20 space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-semibold uppercase text-amber-400">Gợi ý Ảnh bìa (Thumbnail)</span>
+                      ${v.thumbnail_text ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">Chữ: "${esc(v.thumbnail_text)}"</span>` : ""}
+                    </div>
+                    <p class="text-[11px] text-slate-300 leading-relaxed">${esc(v.thumbnail_concept || "")}</p>
+                  </div>
+                  <div class="text-[11px] text-slate-300"><span class="text-blue-400 font-semibold">Hook 15s đầu:</span> ${esc(v.hook_angle || "")}</div>
+                  <div class="text-[11px] text-slate-400"><span class="text-slate-300 font-medium">Từ khóa:</span> ${esc((v.keywords || []).join(" • "))}</div>
+                </div>
+                <div class="pt-2 border-t border-[#1f2a40] flex items-center justify-between gap-2">
+                  <div class="text-[10px] text-slate-400 truncate font-mono">${esc(tagsStr)}</div>
+                  ${tagsStr ? `<button type="button" class="ai-copy-btn shrink-0 px-2 py-1 rounded bg-[#172033] hover:bg-[#0066ff] text-[10px] text-slate-200 transition" data-copy="${esc(tagsStr)}">Copy Tags</button>` : ""}
+                </div>
+              </div>`;
+            }).join("")}
+          </div>
+        </div>
+
+        <!-- 4. Tối ưu lại Video Hụt Hơi (Before -> After) -->
+        ${repacks.length ? `
+          <div class="space-y-2.5">
+            <div class="text-xs font-semibold uppercase tracking-wider text-amber-400">5. Sửa lại Video Hụt Hơi (Tiêu đề • Ảnh bìa • Tags mới)</div>
+            <div class="space-y-2.5">
+              ${repacks.map((u) => {
+                const tagsStr = (u.new_tags || []).join(", ");
+                return `
+                <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+                  <div class="lg:col-span-4 space-y-1">
+                    <span class="text-[10px] uppercase font-semibold text-rose-400">Tiêu đề cũ</span>
+                    <div class="text-xs text-slate-400 line-through">${esc(u.original_title)}</div>
+                  </div>
+                  <div class="lg:col-span-4 space-y-1">
+                    <span class="text-[10px] uppercase font-semibold text-emerald-400">Đề xuất Tiêu đề mới (CTR cao)</span>
+                    <ul class="space-y-1 text-xs font-medium text-slate-100 list-disc list-inside">
+                      ${(u.new_titles || []).map((nt) => `<li>${esc(nt)}</li>`).join("")}
+                    </ul>
+                  </div>
+                  <div class="lg:col-span-4 space-y-1.5">
+                    <span class="text-[10px] uppercase font-semibold text-amber-400">Ảnh bìa &amp; Tags mới</span>
+                    <p class="text-[11px] text-slate-300 leading-relaxed">${esc(u.new_thumbnail || "")}</p>
+                    <div class="flex items-center justify-between gap-2 pt-1">
+                      <span class="text-[10px] text-slate-400 truncate font-mono">${esc(tagsStr)}</span>
+                      ${tagsStr ? `<button type="button" class="ai-copy-btn shrink-0 px-2 py-0.5 rounded bg-[#172033] hover:bg-[#0066ff] text-[10px] text-slate-200 transition" data-copy="${esc(tagsStr)}">Copy Tags</button>` : ""}
+                    </div>
+                  </div>
+                </div>`;
+              }).join("")}
+            </div>
+          </div>
+        ` : ""}
+
+        <!-- 5. Lộ trình 30 Ngày -->
+        ${weeks.length ? `
+          <div class="space-y-2.5">
+            <div class="text-xs font-semibold uppercase tracking-wider text-blue-400">6. Lộ trình Hành động 30 Ngày</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              ${weeks.map((w) => `
+                <div class="p-3.5 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-2">
+                  <div class="text-xs font-bold text-slate-100">${esc(w.week)}</div>
+                  <div class="text-[11px] font-medium text-blue-300">${esc(w.focus)}</div>
+                  <ul class="space-y-1 text-[11px] text-slate-400 list-disc list-inside">
+                    ${(w.tasks || []).map((t) => `<li>${esc(t)}</li>`).join("")}
+                  </ul>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    `;
+
+    contentEl.querySelectorAll(".ai-copy-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(btn.dataset.copy || "");
+          toast("Đã sao chép vào bộ nhớ tạm!", "success");
+        } catch {
+          toast("Không thể tự động sao chép.", "error");
+        }
+      });
+    });
+
+    contentEl.querySelectorAll(".ai-inspect-kw-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const kw = btn.dataset.kw || "";
+        if ($("kwSearchInput")) $("kwSearchInput").value = kw;
+        switchView("keywords");
+        toast(`Đã nạp từ khóa "${kw}" sang Nghiên cứu Từ khóa.`, "info");
+      });
+    });
+
+    exportBtn.classList.remove("hidden");
+    refreshBtn.classList.remove("hidden");
+  }
+
+  async function runMyChannelAiOptimization(forceRefresh = false) {
+    const btn = $("runMyAiPlanBtn");
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<span class="animate-pulse">Đang phân tích chiến lược AI...</span>`;
+    try {
+      const compId = $("myCompareCompetitorSelect")?.value || "ALL";
+      const res = await apiFetch("/api/my-channel/optimize", {
+        method: "POST",
+        body: JSON.stringify({
+          competitor_channel_id: compId,
+          my_channel_id: state.activeMyChannelId || null,
+          api_key: getStoredApiKey(),
+          model_name: getStoredModel(),
+          force_refresh: forceRefresh,
+        }),
+      });
+      renderMyAiPlan(res.ai_plan);
+      toast(res.from_cache ? "Đã tải kế hoạch tối ưu từ bộ nhớ đệm." : "Đã tạo kế hoạch tối ưu kênh bằng AI!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+      refreshIcons();
+    }
+  }
+
+  function bindMyChannelEvents() {
+    $("headerGoogleBtn")?.addEventListener("click", () => switchView("my-channel"));
+
+    $("toggleGoogleOauthCfgBtn")?.addEventListener("click", () => {
+      $("googleOauthSetupBox")?.classList.toggle("hidden");
+    });
+
+    $("copyRedirectUriBtn")?.addEventListener("click", async () => {
+      const txt = $("googleRedirectUriText")?.textContent || "";
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast("Đã sao chép Redirect URI!", "success");
+      } catch {
+        toast("Không thể tự động sao chép, hãy copy thủ công.", "info");
+      }
+    });
+
+    $("googleClientJsonFile")?.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          await apiFetch("/api/auth/google/config", {
+            method: "POST",
+            body: JSON.stringify({ client_secret_json: String(reader.result || "") }),
+          });
+          toast("Đã nhập cấu hình Google OAuth từ file JSON!", "success");
+          $("googleOauthSetupBox").classList.add("hidden");
+          await loadGoogleAuthStatus();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    $("saveGoogleOauthBtn")?.addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/auth/google/config", {
+          method: "POST",
+          body: JSON.stringify({
+            client_id: $("googleClientIdInput").value.trim(),
+            client_secret: $("googleClientSecretInput").value.trim(),
+          }),
+        });
+        toast("Đã lưu Google OAuth Client ID & Secret!", "success");
+        $("googleOauthSetupBox").classList.add("hidden");
+        await loadGoogleAuthStatus();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+
+    $("googleSignInBtn")?.addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/auth/google/url");
+        if (res.auth_url) {
+          window.location.href = res.auth_url;
+        }
+      } catch (err) {
+        $("googleOauthSetupBox")?.classList.remove("hidden");
+        toast(err.message, "error");
+      }
+    });
+
+    $("googleSignOutBtn")?.addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/auth/google/logout", { method: "POST" });
+        toast("Đã đăng xuất tài khoản Google.", "info");
+        await loadGoogleAuthStatus();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+
+    $("myChannelSelect")?.addEventListener("change", async (e) => {
+      const cid = e.target.value;
+      if (!cid) return;
+      state.activeMyChannelId = cid;
+      const auth = state.googleAuth;
+      const picked = (auth?.channels || []).find((c) => c.channel_id === cid);
+      const canLiveSync = Boolean(
+        auth?.signed_in && picked && (!picked.google_email || picked.google_email === auth.user?.email)
+      );
+
+      if (!canLiveSync) {
+        renderMyChannelAuthSection();
+        await loadMyChannelComparison();
+        toast(`Đang xem dữ liệu đã lưu của kênh ${picked?.title || cid}.`, "info");
+        return;
+      }
+
+      toast("Đang chuyển kênh và đồng bộ video...", "info");
+      try {
+        const res = await apiFetch("/api/my-channel/select", {
+          method: "POST",
+          body: JSON.stringify({ channel_id: cid, max_videos: 50 }),
+        });
+        toast(`Đã chọn kênh và đồng bộ ${res.videos_synced} video!`, "success");
+        await loadMyChannelView();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+
+    $("syncMyChannelBtn")?.addEventListener("click", async () => {
+      const btn = $("syncMyChannelBtn");
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="animate-pulse">Đang đồng bộ...</span>`;
+      try {
+        const res = await apiFetch("/api/my-channel/sync", {
+          method: "POST",
+          body: JSON.stringify({ max_videos: 50 }),
+        });
+        toast(`Đã đồng bộ ${res.videos_synced} video mới nhất từ YouTube!`, "success");
+        await loadMyChannelView();
+      } catch (err) {
+        toast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+        refreshIcons();
+      }
+    });
+
+    $("myCompareCompetitorSelect")?.addEventListener("change", () => {
+      loadMyChannelComparison();
+    });
+
+    const renderDiscoveredCompetitors = (list, emptyMsg) => {
+      const box = $("nicheDiscoverResults");
+      if (!list.length) {
+        box.classList.remove("hidden");
+        box.innerHTML = `<div class="col-span-full text-xs text-slate-400">${esc(emptyMsg)}</div>`;
+        return;
+      }
+      box.classList.remove("hidden");
+      box.innerHTML = list
+        .map(
+          (ch) => `
+        <div class="p-3 rounded-lg bg-[#0b101b] border border-[#1f2a40] flex flex-col justify-between gap-2">
+          <div class="flex items-start gap-2.5">
+            <img src="${esc(ch.sample_thumbnail || "")}" alt="" referrerpolicy="no-referrer" class="w-16 h-10 rounded object-cover shrink-0 bg-[#172033]" />
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-slate-100 truncate">${esc(ch.channel_name)}</div>
+              <div class="text-[11px] text-slate-400 truncate">${esc(ch.sample_title)}</div>
+              <div class="text-[10px] text-emerald-400 font-mono mt-0.5">${ch.hits_in_search} video top • Max ${fmtCompact(ch.top_video_views)} views</div>
+            </div>
+          </div>
+          <button type="button" class="niche-add-comp-btn w-full py-1.5 rounded bg-[#172033] hover:bg-[#0066ff] border border-[#283652] text-[11px] font-semibold text-slate-200 hover:text-white transition"
+            data-url="${esc(ch.channel_url)}" ${ch.already_added ? "disabled" : ""}>
+            ${ch.already_added ? "Đã thêm vào đối thủ" : "+ Thêm & Quét kênh đối thủ"}
+          </button>
+        </div>`
+        )
+        .join("");
+
+      box.querySelectorAll(".niche-add-comp-btn").forEach((addBtn) => {
+        addBtn.addEventListener("click", async () => {
+          const url = addBtn.dataset.url;
+          if (!url) return;
+          addBtn.disabled = true;
+          addBtn.textContent = "Đang quét video...";
+          try {
+            const added = await apiFetch("/api/channels", {
+              method: "POST",
+              body: JSON.stringify({ channel_input: url, max_videos: 40 }),
+            });
+            addBtn.textContent = `Đã thêm (${added.videos_saved} video)`;
+            toast(`Đã thêm đối thủ ${added.channel?.channel_name} (${added.videos_saved} video)!`, "success");
+            await Promise.all([loadMyChannelComparison(), loadOverview()]);
+          } catch (err) {
+            addBtn.disabled = false;
+            addBtn.textContent = "+ Thêm & Quét kênh đối thủ";
+            toast(err.message, "error");
+          }
+        });
+      });
+    };
+
+    const runNicheDiscover = async () => {
+      const niche = ($("nicheDiscoverInput")?.value || "").trim();
+      if (!niche) {
+        toast("Hãy nhập ngách hoặc chủ đề (VD: chuyện làm ăn, kinh doanh).", "info");
+        return;
+      }
+      const btn = $("nicheDiscoverBtn");
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="animate-pulse">Đang tìm đối thủ...</span>`;
+      $("aiDiscoverSummary")?.classList.add("hidden");
+      try {
+        const res = await apiFetch("/api/channels/discover", {
+          method: "POST",
+          body: JSON.stringify({ niche, max_results: 25 }),
+        });
+        renderDiscoveredCompetitors(
+          res.channels || [],
+          `Không tìm thấy kênh nào phù hợp với "${niche}". Thử từ khóa khác ngắn hơn.`
+        );
+      } catch (err) {
+        toast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+        refreshIcons();
+      }
+    };
+
+    $("nicheDiscoverBtn")?.addEventListener("click", runNicheDiscover);
+    $("nicheDiscoverInput")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        runNicheDiscover();
+      }
+    });
+
+    $("aiDiscoverCompetitorsBtn")?.addEventListener("click", async () => {
+      const btn = $("aiDiscoverCompetitorsBtn");
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="animate-pulse">AI đang đọc kênh &amp; tìm đối thủ...</span>`;
+      try {
+        const res = await apiFetch("/api/my-channel/ai-discover-competitors", {
+          method: "POST",
+          body: JSON.stringify({
+            my_channel_id: state.activeMyChannelId || null,
+            api_key: getStoredApiKey(),
+            model_name: getStoredModel(),
+          }),
+        });
+        const sumEl = $("aiDiscoverSummary");
+        if (sumEl) {
+          sumEl.classList.remove("hidden");
+          sumEl.innerHTML = `
+            <div><span class="font-semibold text-blue-300">Ngách AI nhận diện:</span> ${esc(res.niche_summary || "—")}</div>
+            <div class="mt-1 text-[11px] text-slate-400">Từ khóa AI đã quét: ${(res.search_queries || []).map((q) => `<code class="px-1.5 py-0.5 rounded bg-[#172033] text-slate-200 mr-1">${esc(q)}</code>`).join("")}</div>
+          `;
+        }
+        renderDiscoveredCompetitors(
+          res.channels || [],
+          "AI chưa tìm thấy kênh đối thủ phù hợp. Bạn thử nhập thêm từ khóa thủ công ở ô bên cạnh nhé."
+        );
+        toast(`AI đã tìm thấy ${(res.channels || []).length} kênh đối thủ cùng ngách!`, "success");
+      } catch (err) {
+        toast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+        refreshIcons();
+      }
+    });
+
+    $("runMyAiPlanBtn")?.addEventListener("click", () => runMyChannelAiOptimization(false));
+    $("refreshMyAiPlanBtn")?.addEventListener("click", () => runMyChannelAiOptimization(true));
+
+    $("exportMyPlanMdBtn")?.addEventListener("click", () => {
+      if (!state.myAiPlanMd) return;
+      const blob = new Blob([state.myAiPlanMd], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "ke-hoach-toi-uu-kenh-youtube.md";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
   }
 
   // ─── Khởi động ───────────────────────────────────────────────────────────────
@@ -2320,5 +3235,20 @@
     bindEvents();
     refreshIcons();
     loadOverview();
+    loadGoogleAuthStatus();
+
+    const params = new URLSearchParams(window.location.search);
+    const targetView = params.get("view");
+    const authOk = params.get("auth_ok");
+    const authErr = params.get("auth_error");
+    if (authOk) {
+      toast("Đăng nhập Google & đồng bộ kênh YouTube thành công!", "success");
+    } else if (authErr) {
+      toast(authErr, "error");
+    }
+    if (targetView) {
+      switchView(targetView);
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
   });
 })();

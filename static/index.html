@@ -77,6 +77,11 @@
       <div class="px-2.5 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
         Theo dõi Tăng trưởng
       </div>
+      <button class="nav-btn" data-view="my-channel">
+        <i data-lucide="user-check" class="w-4 h-4 shrink-0"></i>
+        <span>Kênh Của Tôi & Tối Ưu</span>
+        <span class="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30">MỚI</span>
+      </button>
       <button class="nav-btn" data-view="channels">
         <i data-lucide="activity" class="w-4 h-4 shrink-0"></i>
         <span>Quản Lý Kênh & Quét Tự Động</span>
@@ -109,6 +114,11 @@
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
+        <button id="headerGoogleBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+          <i data-lucide="user-circle" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span id="headerGoogleLabel" class="hidden sm:inline">Đăng nhập Google</span>
+        </button>
+
         <button id="quickAddChannelBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
           <i data-lucide="plus" class="w-3.5 h-3.5 text-blue-400"></i>
           <span class="hidden sm:inline">Thêm kênh đối thủ</span>
@@ -1240,6 +1250,258 @@
             </div>
             <div class="panel-elevated p-4 h-72">
               <canvas id="vphViewsChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           PHÂN HỆ 10: KÊNH CỦA TÔI (GOOGLE LOGIN) & TỐI ƯU SO VỚI ĐỐI THỦ
+      ================================================================= -->
+      <section id="view-my-channel" class="hidden space-y-5">
+        <!-- Thẻ Kết nối Google & Chọn Kênh YouTube -->
+        <div class="panel p-5 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-slate-100">Kết nối Tài khoản Google &amp; Kênh YouTube của bạn</h2>
+              <p class="text-xs text-slate-400 mt-0.5">
+                Đăng nhập Google để tự động lấy danh sách kênh YouTube của bạn, đồng bộ video thật và đối chiếu trực tiếp với các kênh đối thủ.
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button id="toggleGoogleOauthCfgBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-300 flex items-center gap-1.5 transition">
+                <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+                <span>Cấu hình Google OAuth</span>
+              </button>
+              <button id="googleSignInBtn" class="px-4 py-2 rounded-md bg-white hover:bg-slate-100 text-slate-900 text-xs font-semibold flex items-center gap-2 transition shadow">
+                <i data-lucide="log-in" class="w-4 h-4 text-blue-600"></i>
+                <span>Đăng nhập bằng Google</span>
+              </button>
+              <button id="googleSignOutBtn" class="hidden px-3 py-1.5 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-medium text-rose-300 flex items-center gap-1.5 transition">
+                <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+                <span>Đăng xuất</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Khu vực Cấu hình Google OAuth Client ID & Secret -->
+          <div id="googleOauthSetupBox" class="hidden rounded-lg bg-[#0b101b] border border-[#263450] p-4 space-y-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="text-xs font-semibold text-blue-300">Hướng dẫn cấu hình Google OAuth 2.0 (chỉ làm 1 lần trên máy)</div>
+                <ol class="text-[11px] text-slate-400 list-decimal list-inside space-y-1">
+                  <li>Mở <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener" class="text-blue-400 underline">Google Cloud Console</a>, tạo Project mới và bật <strong>YouTube Data API v3</strong>.</li>
+                  <li>Vào <strong>APIs &amp; Services → Credentials → Create Credentials → OAuth client ID</strong> (chọn <strong>Web application</strong>).</li>
+                  <li>Thêm Authorized redirect URI: <code id="googleRedirectUriText" class="px-1.5 py-0.5 rounded bg-[#172033] text-emerald-300 font-mono">http://localhost:8000/api/auth/google/callback</code>
+                    <button id="copyRedirectUriBtn" type="button" class="ml-1 text-[11px] text-blue-400 hover:underline">Sao chép</button>
+                  </li>
+                  <li>Dán Client ID &amp; Client Secret vào bên dưới (hoặc chọn file <code class="text-slate-300">client_secret_*.json</code> tải về).</li>
+                </ol>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Google Client ID</label>
+                <input id="googleClientIdInput" type="text" placeholder="1234567890-xxxx.apps.googleusercontent.com"
+                  class="w-full px-3 py-2 rounded-md bg-[#111726] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100 font-mono" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Google Client Secret</label>
+                <input id="googleClientSecretInput" type="password" placeholder="GOCSPX-..."
+                  class="w-full px-3 py-2 rounded-md bg-[#111726] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100 font-mono" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs text-slate-300 cursor-pointer">
+                <i data-lucide="upload" class="w-3.5 h-3.5 text-blue-400"></i>
+                <span>Tải lên file client_secret.json</span>
+                <input id="googleClientJsonFile" type="file" accept=".json,application/json" class="hidden" />
+              </label>
+              <button id="saveGoogleOauthBtn" class="px-4 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white transition">
+                Lưu cấu hình OAuth
+              </button>
+            </div>
+          </div>
+
+          <!-- Thông tin tài khoản đã đăng nhập & Bộ chọn Kênh YouTube -->
+          <div id="myChannelSignedInBox" class="hidden pt-2 border-t border-[#1f2a40] space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div class="flex items-center gap-3">
+                <img id="googleUserAvatar" src="" alt="" referrerpolicy="no-referrer"
+                  onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 40 40\'><rect width=\'40\' height=\'40\' rx=\'20\' fill=\'#1d4ed8\'/><text x=\'50%\' y=\'55%\' text-anchor=\'middle\' dominant-baseline=\'middle\' fill=\'white\' font-family=\'Arial\' font-weight=\'700\' font-size=\'16\'>G</text></svg>');"
+                  class="w-10 h-10 rounded-full border border-[#283652] object-cover bg-[#172033]" />
+                <div>
+                  <div id="googleUserName" class="text-sm font-semibold text-slate-100">—</div>
+                  <div id="googleUserEmail" class="text-xs text-slate-400">—</div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="flex items-center gap-2">
+                  <label for="myChannelSelect" class="text-xs text-slate-400">Kênh YouTube:</label>
+                  <select id="myChannelSelect" class="px-3 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] text-xs text-slate-100 min-w-[220px]">
+                    <option value="">Đang tải danh sách kênh...</option>
+                  </select>
+                </div>
+                <button id="syncMyChannelBtn" class="px-3.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-1.5 transition">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                  <span>Đồng bộ Video Kênh</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Thẻ tóm tắt Kênh được chọn -->
+            <div id="selectedMyChannelCard" class="hidden grid grid-cols-1 md:grid-cols-4 gap-3 p-3.5 rounded-lg bg-[#0b101b] border border-[#1f2a40]">
+              <div class="flex items-center gap-3 md:col-span-2">
+                <img id="myChannelThumb" src="" alt="" referrerpolicy="no-referrer"
+                  onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 48 48\'><rect width=\'48\' height=\'48\' rx=\'24\' fill=\'#0f766e\'/><text x=\'50%\' y=\'55%\' text-anchor=\'middle\' dominant-baseline=\'middle\' fill=\'white\' font-family=\'Arial\' font-weight=\'700\' font-size=\'18\'>YT</text></svg>');"
+                  class="w-12 h-12 rounded-full border border-[#283652] object-cover shrink-0 bg-[#172033]" />
+                <div class="min-w-0">
+                  <div id="myChannelTitle" class="text-sm font-bold text-slate-100 truncate">—</div>
+                  <div id="myChannelHandle" class="text-xs text-slate-400 truncate">—</div>
+                </div>
+              </div>
+              <div class="flex flex-col justify-center">
+                <span class="text-[11px] text-slate-400">Người đăng ký (Subscribers)</span>
+                <span id="myChannelSubs" class="text-base font-bold text-slate-100 font-mono">0</span>
+              </div>
+              <div class="flex flex-col justify-center">
+                <span class="text-[11px] text-slate-400">Tổng lượt xem / Video</span>
+                <span id="myChannelTotals" class="text-sm font-semibold text-emerald-400 font-mono">0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Khu vực So sánh & Tối ưu (chỉ hiện khi đã chọn kênh) -->
+        <div id="myChannelAnalyticsArea" class="hidden space-y-5">
+          <!-- Thanh chọn đối thủ so sánh + Tìm đối thủ theo ngách -->
+          <div class="panel p-4 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div class="text-sm font-semibold text-slate-100">Đối chiếu Kênh của bạn vs Kênh Đối thủ</div>
+                <div class="text-xs text-slate-400">So sánh trực tiếp lượt xem trung vị, tỷ lệ video đột phá, khung thời lượng và từ khóa bị bỏ lỡ.</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <label for="myCompareCompetitorSelect" class="text-xs text-slate-400 shrink-0">So sánh với:</label>
+                <select id="myCompareCompetitorSelect" class="px-3 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] text-xs text-slate-100">
+                  <option value="ALL">Tất cả kênh đối thủ</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-[#1f2a40] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div class="relative flex-1">
+                <input id="nicheDiscoverInput" type="text" placeholder="Nhập ngách / chủ đề để tự tìm kênh đối thủ (VD: chuyện làm ăn, bài học kinh doanh, tiểu sử tỷ phú...)"
+                  class="w-full px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100" />
+              </div>
+              <button id="nicheDiscoverBtn" class="px-4 py-2 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-semibold text-blue-300 flex items-center justify-center gap-1.5 transition shrink-0">
+                <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                <span>Tìm theo từ khóa</span>
+              </button>
+              <button id="aiDiscoverCompetitorsBtn" class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition shrink-0">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span>AI Tự Tìm Đối Thủ Cho Kênh Này</span>
+              </button>
+            </div>
+
+            <div id="aiDiscoverSummary" class="hidden text-xs text-slate-300 p-2.5 rounded-md bg-[#0b101b] border border-blue-500/30"></div>
+            <div id="nicheDiscoverResults" class="hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1"></div>
+          </div>
+
+          <!-- KPI So sánh -->
+          <div id="myCompareKpiGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+          <!-- Biểu đồ so sánh Thời lượng & Công thức tiêu đề -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="panel p-4 space-y-3">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-100">So sánh theo Khung Thời Lượng (Lượt xem TB)</h3>
+                <p class="text-[11px] text-slate-400">Tìm ra khung thời lượng đối thủ đang thắng mà kênh bạn chưa tận dụng</p>
+              </div>
+              <div class="h-64">
+                <canvas id="myCompDurationChart"></canvas>
+              </div>
+            </div>
+
+            <div class="panel p-4 space-y-3">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-100">So sánh Công thức Tiêu đề (Tỷ lệ Đột phá %)</h3>
+                <p class="text-[11px] text-slate-400">Kiểu đặt tiêu đề nào kéo tỷ lệ video ≥ 1.5x tốt nhất trong ngách</p>
+              </div>
+              <div class="h-64">
+                <canvas id="myCompPatternChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Khoảng trống Từ khóa & Gợi ý Tối ưu Nhanh -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="panel p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h3 class="text-sm font-semibold text-slate-100">Cơ hội Từ khóa &amp; Chủ đề Đối thủ đang thắng</h3>
+                  <p class="text-[11px] text-slate-400">Những từ khóa xuất hiện nhiều trong video đột phá của đối thủ nhưng kênh bạn chưa làm (bấm để soi từ khóa)</p>
+                </div>
+              </div>
+              <div id="myKeywordGapsList" class="flex flex-wrap gap-2"></div>
+            </div>
+
+            <div class="panel p-4 space-y-3">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-100">Gợi ý Tối ưu Nhanh từ Dữ liệu</h3>
+                <p class="text-[11px] text-slate-400">Đề xuất tự động dựa trên chênh lệch hiệu suất thực tế</p>
+              </div>
+              <div id="myRuleRecommendations" class="space-y-2.5"></div>
+            </div>
+          </div>
+
+          <!-- Video Đột Phá vs Video Hụt Hơi của Kênh Bạn -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="panel p-4 space-y-3">
+              <h3 class="text-sm font-semibold text-emerald-400">Top Video Đột Phá của Kênh Bạn (Nên nhân bản)</h3>
+              <div id="myTopWinnersList" class="space-y-2"></div>
+            </div>
+            <div class="panel p-4 space-y-3">
+              <h3 class="text-sm font-semibold text-amber-400">Video Hụt Hơi của Kênh Bạn (Cần tối ưu lại Tiêu đề/Ảnh bìa)</h3>
+              <div id="myUnderperformersList" class="space-y-2"></div>
+            </div>
+          </div>
+
+          <!-- Cố vấn AI Tối ưu & Kế hoạch 30 ngày -->
+          <div class="panel p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#1f2a40] pb-3">
+              <div>
+                <h3 class="text-base font-semibold text-slate-100 flex items-center gap-2">
+                  <i data-lucide="sparkles" class="w-4 h-4 text-blue-400"></i>
+                  <span>Cố vấn AI: Chiến lược Tối ưu &amp; Lộ trình Phát triển Kênh</span>
+                </h3>
+                <p class="text-xs text-slate-400 mt-0.5">
+                  Gemini phân tích toàn bộ video của bạn so với đối thủ để đề xuất 5 ý tưởng Content Gap, viết lại tiêu đề Before → After và kế hoạch 30 ngày.
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button id="exportMyPlanMdBtn" class="hidden px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+                  <i data-lucide="download" class="w-3.5 h-3.5 text-emerald-400"></i>
+                  <span>Tải Kế hoạch (.md)</span>
+                </button>
+                <button id="refreshMyAiPlanBtn" class="hidden px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+                  <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+                  <span>Phân tích lại</span>
+                </button>
+                <button id="runMyAiPlanBtn" class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white flex items-center gap-1.5 transition">
+                  <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                  <span>Đề xuất Tối ưu Kênh bằng AI</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="myAiPlanContent" class="prose-dark text-sm text-slate-300">
+              <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] text-xs text-slate-400">
+                Bấm <strong>"Đề xuất Tối ưu Kênh bằng AI"</strong> để Gemini đọc dữ liệu kênh của bạn + đối thủ và lập kế hoạch tối ưu chi tiết.
+              </div>
             </div>
           </div>
         </div>

@@ -1,15 +1,19 @@
 import os
+import secrets
+import time
+import urllib.parse
 from contextlib import asynccontextmanager
 from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import ai_analyzer
 import analytics
 import database as db
+import google_auth
 import scheduler
 import scraper
 
@@ -41,6 +45,11 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 class AddChannelRequest(BaseModel):
     channel_input: str
     max_videos: int = 40
+
+
+class DiscoverChannelsRequest(BaseModel):
+    niche: str
+    max_results: int = 25
 
 
 class RefreshChannelsRequest(BaseModel):
@@ -119,6 +128,35 @@ class ThumbnailABTestRequest(BaseModel):
     title_b: str
     image_b: str
     label_b: str = "Phương án B"
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+
+
+class GoogleOAuthConfigRequest(BaseModel):
+    client_id: str = ""
+    client_secret: str = ""
+    client_secret_json: str = ""
+
+
+class SelectMyChannelRequest(BaseModel):
+    channel_id: str
+    max_videos: int = 50
+
+
+class SyncMyChannelRequest(BaseModel):
+    max_videos: int = 50
+
+
+class OptimizeMyChannelRequest(BaseModel):
+    competitor_channel_id: str = "ALL"
+    my_channel_id: Optional[str] = None
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+    force_refresh: bool = False
+
+
+class AiDiscoverCompetitorsRequest(BaseModel):
+    my_channel_id: Optional[str] = None
     api_key: str = ""
     model_name: str = "gemini-3.8-flash"
 
@@ -236,6 +274,27 @@ def add_channel(req: AddChannelRequest):
         }
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Không thể quét kênh: {exc}") from exc
+
+
+@app.post("/api/channels/discover")
+def discover_channels_by_niche(req: DiscoverChannelsRequest):
+    niche = (req.niche or "").strip()
+    if not niche:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập từ khóa hoặc ngách chủ đề.")
+    auth = db.get_google_auth()
+    exclude_cid = (auth.get("selected_channel_id") or "") if auth else ""
+    existing_ids = {c["channel_id"] for c in db.get_all_channels()}
+    try:
+        items = scraper.discover_competitor_channels(
+            niche_query=niche,
+            max_results=max(10, min(40, int(req.max_results))),
+            exclude_channel_id=exclude_cid,
+        )
+        for item in items:
+            item["already_added"] = item["channel_id"] in existing_ids
+        return {"ok": True, "niche": niche, "channels": items}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi tìm kênh theo ngách: {exc}") from exc
 
 
 @app.delete("/api/channels/{channel_id}")
@@ -580,6 +639,351 @@ def get_channel_audit(channel_id: str = Query("ALL")):
     df = analytics.build_analytics_dataframe(raw_videos)
     report = analytics.build_channel_audit_report(df)
     return report
+
+
+# ─── Google OAuth & My YouTube Channel Optimization API ───────────────────────
+
+_OAUTH_STATES: dict[str, float] = {}
+
+
+def _cleanup_oauth_states():
+    cutoff = time.time() - 600
+    expired = [k for k, ts in _OAUTH_STATES.items() if ts < cutoff]
+    for k in expired:
+        _OAUTH_STATES.pop(k, None)
+
+
+def _get_redirect_uri(request: Request) -> str:
+    base = str(request.base_url).rstrip("/")
+    return f"{base}/api/auth/google/callback"
+
+
+@app.get("/api/auth/google/status")
+def get_google_auth_status():
+    cfg = google_auth.get_oauth_config()
+    auth = db.get_google_auth()
+    channels = db.get_my_channels()
+    selected_id = auth.get("selected_channel_id") if auth else None
+    if not selected_id and channels:
+        selected_id = channels[0]["channel_id"]
+        if auth:
+            db.set_selected_my_channel(selected_id)
+
+    selected_channel = next((c for c in channels if c["channel_id"] == selected_id), None)
+    cid = cfg["client_id"]
+    masked_cid = f"{cid[:12]}...{cid[-14:]}" if len(cid) > 30 else cid
+
+    return {
+        "has_oauth_config": cfg["configured"],
+        "client_id_masked": masked_cid,
+        "signed_in": bool(auth and auth.get("access_token")),
+        "user": {
+            "email": auth.get("email"),
+            "name": auth.get("name"),
+            "picture": auth.get("picture"),
+        } if auth else None,
+        "channels": channels,
+        "selected_channel_id": selected_id,
+        "selected_channel": selected_channel,
+    }
+
+
+@app.post("/api/auth/google/config")
+def save_google_oauth_config(req: GoogleOAuthConfigRequest):
+    raw_json = (req.client_secret_json or "").strip()
+    if raw_json:
+        try:
+            client_id, client_secret = google_auth.parse_client_secret_json(raw_json)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"File JSON không hợp lệ: {exc}") from exc
+    else:
+        client_id = (req.client_id or "").strip()
+        client_secret = (req.client_secret or "").strip()
+        if not client_id or not client_secret:
+            raise HTTPException(
+                status_code=400,
+                detail="Vui lòng nhập đủ Google Client ID và Client Secret (hoặc dán file client_secret.json).",
+            )
+
+    db.set_app_setting("google_client_id", client_id)
+    db.set_app_setting("google_client_secret", client_secret)
+    return {"ok": True}
+
+
+@app.get("/api/auth/google/url")
+def get_google_login_url(request: Request):
+    cfg = google_auth.get_oauth_config()
+    if not cfg["configured"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Chưa cấu hình Google OAuth Client ID / Client Secret.",
+        )
+    _cleanup_oauth_states()
+    state = secrets.token_urlsafe(24)
+    _OAUTH_STATES[state] = time.time()
+    redirect_uri = _get_redirect_uri(request)
+    auth_url = google_auth.build_auth_url(redirect_uri=redirect_uri, state=state)
+    return {"auth_url": auth_url, "redirect_uri": redirect_uri}
+
+
+@app.get("/api/auth/google/callback", include_in_schema=False)
+def google_auth_callback(
+    request: Request,
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+):
+    if error:
+        msg = urllib.parse.quote(f"Google từ chối đăng nhập: {error}")
+        return RedirectResponse(url=f"/?view=my-channel&auth_error={msg}")
+
+    if not code or not state or state not in _OAUTH_STATES:
+        msg = urllib.parse.quote("Phiên đăng nhập OAuth không hợp lệ hoặc đã hết hạn.")
+        return RedirectResponse(url=f"/?view=my-channel&auth_error={msg}")
+
+    _OAUTH_STATES.pop(state, None)
+    redirect_uri = _get_redirect_uri(request)
+
+    try:
+        tokens = google_auth.exchange_code_for_tokens(code=code, redirect_uri=redirect_uri)
+        access_token = tokens.get("access_token")
+        if not access_token:
+            raise RuntimeError("Không nhận được access_token từ Google.")
+        refresh_token = tokens.get("refresh_token")
+        expires_at = google_auth.compute_expires_at(tokens.get("expires_in"))
+
+        userinfo = google_auth.fetch_google_userinfo(access_token)
+        channels = google_auth.fetch_my_youtube_channels(access_token)
+
+        default_cid = channels[0]["channel_id"] if channels else None
+        db.save_google_auth(
+            google_sub=userinfo.get("id", ""),
+            email=userinfo.get("email", ""),
+            name=userinfo.get("name", ""),
+            picture=userinfo.get("picture", ""),
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_at=expires_at,
+            selected_channel_id=default_cid,
+        )
+        db.save_my_channels(channels, google_email=userinfo.get("email", ""))
+
+        if default_cid:
+            sel = channels[0]
+            if sel.get("uploads_playlist_id"):
+                vids = google_auth.fetch_channel_videos_youtube_api(
+                    access_token=access_token,
+                    uploads_playlist_id=sel["uploads_playlist_id"],
+                    max_videos=50,
+                )
+                db.save_my_channel_videos(default_cid, vids)
+
+        return RedirectResponse(url="/?view=my-channel&auth_ok=1")
+    except Exception as exc:
+        msg = urllib.parse.quote(str(exc)[:220])
+        return RedirectResponse(url=f"/?view=my-channel&auth_error={msg}")
+
+
+@app.post("/api/auth/google/logout")
+def google_logout():
+    db.clear_google_auth()
+    return {"ok": True}
+
+
+@app.post("/api/my-channel/select")
+def select_my_youtube_channel(req: SelectMyChannelRequest):
+    ch = db.get_my_channel_by_id(req.channel_id)
+    if not ch:
+        raise HTTPException(status_code=404, detail="Không tìm thấy kênh này trong tài khoản Google.")
+    db.set_selected_my_channel(req.channel_id)
+
+    synced_count = 0
+    if ch.get("uploads_playlist_id"):
+        try:
+            token = google_auth.get_valid_access_token()
+            vids = google_auth.fetch_channel_videos_youtube_api(
+                access_token=token,
+                uploads_playlist_id=ch["uploads_playlist_id"],
+                max_videos=max(10, min(100, int(req.max_videos))),
+            )
+            db.save_my_channel_videos(req.channel_id, vids)
+            synced_count = len(vids)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Đã chọn kênh nhưng lỗi đồng bộ video: {exc}") from exc
+
+    return {"ok": True, "channel_id": req.channel_id, "videos_synced": synced_count}
+
+
+@app.post("/api/my-channel/sync")
+def sync_my_youtube_channel(req: SyncMyChannelRequest):
+    auth = db.get_google_auth()
+    if not auth or not auth.get("selected_channel_id"):
+        raise HTTPException(status_code=400, detail="Vui lòng đăng nhập Google và chọn kênh YouTube trước.")
+
+    cid = auth["selected_channel_id"]
+    try:
+        token = google_auth.get_valid_access_token()
+        fresh_channels = google_auth.fetch_my_youtube_channels(token)
+        if fresh_channels:
+            db.save_my_channels(fresh_channels, google_email=auth.get("email", ""))
+        ch = db.get_my_channel_by_id(cid)
+        if not ch:
+            raise HTTPException(status_code=404, detail="Không tìm thấy kênh đã chọn.")
+
+        vids = []
+        if ch.get("uploads_playlist_id"):
+            vids = google_auth.fetch_channel_videos_youtube_api(
+                access_token=token,
+                uploads_playlist_id=ch["uploads_playlist_id"],
+                max_videos=max(10, min(100, int(req.max_videos))),
+            )
+            db.save_my_channel_videos(cid, vids)
+        return {"ok": True, "channel": db.get_my_channel_by_id(cid), "videos_synced": len(vids)}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi đồng bộ dữ liệu kênh: {exc}") from exc
+
+
+def _build_comparison_for_selected(competitor_channel_id: str = "ALL", my_channel_id: Optional[str] = None):
+    auth = db.get_google_auth()
+    my_cid = (my_channel_id or "").strip() or (auth.get("selected_channel_id") if auth else None)
+    if not my_cid:
+        saved = db.get_my_channels()
+        my_cid = saved[0]["channel_id"] if saved else None
+    if not my_cid:
+        raise HTTPException(status_code=400, detail="Chưa có kênh YouTube nào được đồng bộ.")
+
+    my_channel = db.get_my_channel_by_id(my_cid)
+    if not my_channel:
+        raise HTTPException(status_code=404, detail="Không tìm thấy thông tin kênh của bạn.")
+
+    my_analytics_rows, my_raw_rows = db.get_my_channel_videos_for_analytics(my_cid)
+    my_df = analytics.build_analytics_dataframe(my_analytics_rows)
+
+    comp_raw = db.get_videos_with_snapshots(competitor_channel_id)
+    comp_df = analytics.build_analytics_dataframe(comp_raw)
+
+    comparison = analytics.build_my_channel_comparison(
+        my_channel=my_channel,
+        my_df=my_df,
+        my_raw_videos=my_raw_rows,
+        comp_df=comp_df,
+    )
+    return my_channel, comparison
+
+
+@app.get("/api/my-channel/compare")
+def compare_my_channel_with_competitors(
+    competitor_channel_id: str = Query("ALL"),
+    my_channel_id: Optional[str] = Query(None),
+):
+    my_channel, comparison = _build_comparison_for_selected(competitor_channel_id, my_channel_id=my_channel_id)
+    cached_ai = db.get_cached_channel_optimization(my_channel["channel_id"], competitor_channel_id)
+    return {
+        "comparison": comparison,
+        "ai_plan": cached_ai,
+        "competitor_channels": db.get_all_channels(),
+    }
+
+
+@app.post("/api/my-channel/ai-discover-competitors")
+def ai_discover_competitors_for_my_channel(req: AiDiscoverCompetitorsRequest):
+    auth = db.get_google_auth()
+    my_cid = (req.my_channel_id or "").strip() or (auth.get("selected_channel_id") if auth else None)
+    if not my_cid:
+        saved = db.get_my_channels()
+        my_cid = saved[0]["channel_id"] if saved else None
+    if not my_cid:
+        raise HTTPException(status_code=400, detail="Vui lòng chọn kênh YouTube của bạn trước.")
+
+    my_channel = db.get_my_channel_by_id(my_cid)
+    if not my_channel:
+        raise HTTPException(status_code=404, detail="Không tìm thấy thông tin kênh của bạn.")
+
+    _, my_raw_rows = db.get_my_channel_videos_for_analytics(my_cid)
+    api_key = _resolve_api_key(req.api_key)
+
+    try:
+        ai_res = ai_analyzer.suggest_competitor_search_queries(
+            api_key=api_key,
+            my_channel=my_channel,
+            my_videos=my_raw_rows,
+            model_name=req.model_name,
+        )
+        queries = ai_res.get("search_queries") or [my_channel["title"]]
+        existing_ids = {c["channel_id"] for c in db.get_all_channels()}
+
+        merged: dict[str, dict] = {}
+        for q in queries:
+            found = scraper.discover_competitor_channels(
+                niche_query=q,
+                max_results=15,
+                exclude_channel_id=my_cid,
+            )
+            for ch in found:
+                cid = ch["channel_id"]
+                if cid not in merged:
+                    merged[cid] = dict(ch)
+                    merged[cid]["matched_queries"] = [q]
+                else:
+                    merged[cid]["hits_in_search"] += ch["hits_in_search"]
+                    merged[cid]["top_video_views"] = max(merged[cid]["top_video_views"], ch["top_video_views"])
+                    if q not in merged[cid]["matched_queries"]:
+                        merged[cid]["matched_queries"].append(q)
+
+        ranked = sorted(
+            merged.values(),
+            key=lambda x: (len(x.get("matched_queries", [])), x["hits_in_search"], x["top_video_views"]),
+            reverse=True,
+        )[:12]
+        for item in ranked:
+            item["already_added"] = item["channel_id"] in existing_ids
+
+        return {
+            "ok": True,
+            "niche_summary": ai_res.get("niche_summary", ""),
+            "search_queries": queries,
+            "channels": ranked,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi AI tự tìm đối thủ: {exc}") from exc
+
+
+@app.post("/api/my-channel/optimize")
+def generate_my_channel_ai_optimization(req: OptimizeMyChannelRequest):
+    my_channel, comparison = _build_comparison_for_selected(
+        req.competitor_channel_id,
+        my_channel_id=req.my_channel_id,
+    )
+    if not comparison.get("has_my_videos"):
+        raise HTTPException(status_code=400, detail="Kênh của bạn chưa có video để phân tích. Hãy bấm 'Đồng bộ Video Kênh'.")
+
+    if not req.force_refresh:
+        cached = db.get_cached_channel_optimization(my_channel["channel_id"], req.competitor_channel_id)
+        if cached:
+            return {"ok": True, "ai_plan": cached, "from_cache": True}
+
+    api_key = _resolve_api_key(req.api_key)
+    try:
+        report_md = ai_analyzer.generate_channel_optimization_plan(
+            api_key=api_key,
+            my_channel=my_channel,
+            comparison=comparison,
+            model_name=req.model_name,
+        )
+        db.save_channel_optimization(
+            my_channel_id=my_channel["channel_id"],
+            competitor_scope=req.competitor_channel_id,
+            report_md=report_md,
+            model_name=req.model_name,
+        )
+        saved = db.get_cached_channel_optimization(my_channel["channel_id"], req.competitor_channel_id)
+        return {"ok": True, "ai_plan": saved, "from_cache": False}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi tạo kế hoạch tối ưu AI: {exc}") from exc
 
 
 if __name__ == "__main__":

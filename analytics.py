@@ -686,3 +686,205 @@ def build_channel_audit_report(df: pd.DataFrame) -> Dict:
         "top_winners": top_winners,
         "underperformers": underperformers,
     }
+
+
+def build_my_channel_comparison(
+    my_channel: Dict,
+    my_df: pd.DataFrame,
+    my_raw_videos: List[Dict],
+    comp_df: pd.DataFrame,
+) -> Dict:
+    """
+    So sánh toàn diện Kênh của tôi vs Kênh đối thủ:
+    - KPI trung vị, trung bình, tỷ lệ đột phá, thời lượng TB, độ dài tiêu đề, tương tác
+    - So sánh theo khung thời lượng & công thức đặt tiêu đề (tái sử dụng build_channel_audit_report)
+    - Phát hiện khoảng trống từ khóa (chủ đề đối thủ ăn đề xuất nhưng kênh bạn chưa làm)
+    - Đề xuất tối ưu tức thì dựa trên dữ liệu thực tế
+    """
+    my_audit = build_channel_audit_report(my_df)
+    comp_audit = build_channel_audit_report(comp_df)
+
+    total_views_raw = sum(int(v.get("view_count") or 0) for v in my_raw_videos)
+    total_likes_raw = sum(int(v.get("like_count") or 0) for v in my_raw_videos)
+    total_comments_raw = sum(int(v.get("comment_count") or 0) for v in my_raw_videos)
+    engagement_rate = (
+        round(((total_likes_raw + total_comments_raw) / total_views_raw) * 100.0, 2)
+        if total_views_raw > 0
+        else 0.0
+    )
+
+    my_median_views = int(round(float(my_df["views"].median()))) if not my_df.empty else 0
+    my_avg_views = int(round(float(my_df["views"].mean()))) if not my_df.empty else 0
+    comp_median_views = int(round(float(comp_df["views"].median()))) if not comp_df.empty else 0
+    comp_avg_views = int(round(float(comp_df["views"].mean()))) if not comp_df.empty else 0
+
+    # So sánh Khung thời lượng
+    my_dur_map = {b["bucket"]: b for b in my_audit.get("duration_buckets", [])}
+    comp_dur_map = {b["bucket"]: b for b in comp_audit.get("duration_buckets", [])}
+    all_dur_labels = [
+        "Ngắn (< 5 phút)",
+        "Vừa (5 – 12 phút)",
+        "Chuyên sâu (12 – 22 phút)",
+        "Dài (> 22 phút)",
+    ]
+    duration_comparison = []
+    for label in all_dur_labels:
+        mb = my_dur_map.get(label, {})
+        cb = comp_dur_map.get(label, {})
+        duration_comparison.append({
+            "bucket": label,
+            "my_count": mb.get("video_count", 0),
+            "my_avg_views": mb.get("avg_views", 0),
+            "my_win_rate": mb.get("win_rate", 0.0),
+            "comp_count": cb.get("video_count", 0),
+            "comp_avg_views": cb.get("avg_views", 0),
+            "comp_win_rate": cb.get("win_rate", 0.0),
+        })
+
+    # So sánh Công thức tiêu đề
+    my_pat_map = {p["pattern"]: p for p in my_audit.get("title_patterns", [])}
+    comp_pat_map = {p["pattern"]: p for p in comp_audit.get("title_patterns", [])}
+    all_patterns = list(dict.fromkeys(list(my_pat_map.keys()) + list(comp_pat_map.keys())))
+    title_pattern_comparison = []
+    for pat in all_patterns:
+        mp = my_pat_map.get(pat, {})
+        cp = comp_pat_map.get(pat, {})
+        title_pattern_comparison.append({
+            "pattern": pat,
+            "my_count": mp.get("video_count", 0),
+            "my_avg_views": mp.get("avg_views", 0),
+            "my_win_rate": mp.get("win_rate", 0.0),
+            "comp_count": cp.get("video_count", 0),
+            "comp_avg_views": cp.get("avg_views", 0),
+            "comp_win_rate": cp.get("win_rate", 0.0),
+        })
+
+    # Phân tích Khoảng trống Từ khóa (Keyword Gap)
+    missing_opportunities: List[Dict] = []
+    shared_keywords: List[Dict] = []
+    if not comp_df.empty:
+        comp_kw_df = extract_top_keywords(comp_df, min_outlier=1.1, top_n=30)
+        my_titles_lower = [str(t).lower() for t in my_df["title"].tolist()] if not my_df.empty else []
+        comp_titles_lower = comp_df["title"].astype(str).str.lower().tolist()
+
+        for _, row in comp_kw_df.iterrows():
+            kw = str(row["Từ khóa"]).strip()
+            comp_hits = int(row["Số lần xuất hiện"])
+            my_hits = sum(1 for t in my_titles_lower if kw in t)
+
+            comp_sub = comp_df[pd.Series(comp_titles_lower, index=comp_df.index).str.contains(re.escape(kw), na=False)]
+            comp_kw_views = int(round(float(comp_sub["views"].mean()))) if not comp_sub.empty else 0
+
+            if my_hits == 0:
+                missing_opportunities.append({
+                    "keyword": kw,
+                    "comp_outlier_hits": comp_hits,
+                    "comp_avg_views": comp_kw_views,
+                    "my_hits": 0,
+                })
+            else:
+                my_sub = my_df[pd.Series(my_titles_lower, index=my_df.index).str.contains(re.escape(kw), na=False)]
+                my_kw_views = int(round(float(my_sub["views"].mean()))) if not my_sub.empty else 0
+                shared_keywords.append({
+                    "keyword": kw,
+                    "comp_outlier_hits": comp_hits,
+                    "comp_avg_views": comp_kw_views,
+                    "my_hits": my_hits,
+                    "my_avg_views": my_kw_views,
+                })
+
+    # Gợi ý tối ưu tức thì từ dữ liệu (Rule-based)
+    recommendations: List[Dict] = []
+    if not comp_df.empty and not my_df.empty:
+        my_best_dur = my_audit["summary"]["best_duration"]
+        comp_best_dur = comp_audit["summary"]["best_duration"]
+        if comp_best_dur != "Chưa rõ thời lượng" and comp_best_dur != my_best_dur:
+            recommendations.append({
+                "type": "duration",
+                "priority": "high",
+                "title": f"Thử nghiệm khung thời lượng {comp_best_dur}",
+                "detail": f"Đối thủ đạt tỷ lệ đột phá cao nhất ở khung '{comp_best_dur}', trong khi kênh bạn đang mạnh/tập trung ở '{my_best_dur}'.",
+            })
+
+        my_best_pat = my_audit["summary"]["best_pattern"]
+        comp_best_pat = comp_audit["summary"]["best_pattern"]
+        if comp_best_pat != my_best_pat:
+            recommendations.append({
+                "type": "title",
+                "priority": "high",
+                "title": f"Áp dụng công thức tiêu đề: {comp_best_pat}",
+                "detail": f"Trong ngách đối thủ, công thức '{comp_best_pat}' mang lại hiệu quả vượt trội hơn công thức hiện tại của bạn ('{my_best_pat}').",
+            })
+
+        if missing_opportunities:
+            top_gaps = ", ".join(x["keyword"] for x in missing_opportunities[:5])
+            recommendations.append({
+                "type": "topic_gap",
+                "priority": "high",
+                "title": "Khai thác ngay các từ khóa đối thủ đang thắng",
+                "detail": f"Kênh bạn chưa có video nào chứa các từ khóa đột phá của đối thủ: {top_gaps}.",
+            })
+
+        my_win = my_audit["summary"]["win_rate"]
+        comp_win = comp_audit["summary"]["win_rate"]
+        if my_win < comp_win:
+            recommendations.append({
+                "type": "consistency",
+                "priority": "medium",
+                "title": f"Nâng tỷ lệ video đột phá ({my_win}% vs {comp_win}% của đối thủ)",
+                "detail": "Tập trung nhân bản chủ đề của 3 video Top Winner trên kênh bạn kết hợp góc khai thác của đối thủ.",
+            })
+    elif comp_df.empty and not my_df.empty:
+        recommendations.append({
+            "type": "setup",
+            "priority": "medium",
+            "title": "Thêm kênh đối thủ để mở khóa so sánh chuẩn ngách",
+            "detail": "Hiện chưa có kênh đối thủ nào trong dữ liệu. Hãy bấm 'Thêm kênh đối thủ' ở góc trên để so sánh trực tiếp.",
+        })
+
+    my_clean = my_df.where(my_df.notna(), None) if not my_df.empty else my_df
+    my_recent = (
+        my_clean.sort_values(by=["views", "outlier_score"], ascending=[False, False]).head(8).to_dict(orient="records")
+        if not my_df.empty
+        else []
+    )
+    comp_top = comp_audit.get("top_winners", [])
+
+    return {
+        "has_my_videos": not my_df.empty,
+        "has_competitors": not comp_df.empty,
+        "my_channel": my_channel,
+        "kpis": {
+            "my": {
+                "video_count": len(my_raw_videos),
+                "median_views": my_median_views,
+                "avg_views": my_avg_views,
+                "win_rate": my_audit["summary"].get("win_rate", 0.0),
+                "avg_duration_min": my_audit["summary"].get("avg_duration_min", 0.0),
+                "avg_title_len": my_audit["summary"].get("avg_title_len", 0),
+                "best_duration": my_audit["summary"].get("best_duration", "—"),
+                "best_pattern": my_audit["summary"].get("best_pattern", "—"),
+                "engagement_rate": engagement_rate,
+            },
+            "competitors": {
+                "video_count": int(len(comp_df)) if not comp_df.empty else 0,
+                "channel_count": int(comp_df["channel_id"].nunique()) if not comp_df.empty else 0,
+                "median_views": comp_median_views,
+                "avg_views": comp_avg_views,
+                "win_rate": comp_audit["summary"].get("win_rate", 0.0) if comp_audit["has_data"] else 0.0,
+                "avg_duration_min": comp_audit["summary"].get("avg_duration_min", 0.0) if comp_audit["has_data"] else 0.0,
+                "avg_title_len": comp_audit["summary"].get("avg_title_len", 0) if comp_audit["has_data"] else 0,
+                "best_duration": comp_audit["summary"].get("best_duration", "—") if comp_audit["has_data"] else "—",
+                "best_pattern": comp_audit["summary"].get("best_pattern", "—") if comp_audit["has_data"] else "—",
+            },
+        },
+        "duration_comparison": duration_comparison,
+        "title_pattern_comparison": title_pattern_comparison,
+        "missing_opportunities": missing_opportunities[:15],
+        "shared_keywords": shared_keywords[:10],
+        "recommendations": recommendations,
+        "my_top_winners": my_audit.get("top_winners", []),
+        "my_underperformers": my_audit.get("underperformers", []),
+        "my_recent_videos": my_recent,
+        "comp_top_winners": comp_top,
+    }

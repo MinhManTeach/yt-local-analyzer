@@ -144,6 +144,53 @@ def search_youtube_keyword(keyword: str, max_results: int = 25) -> List[Dict]:
     return results
 
 
+def discover_competitor_channels(
+    niche_query: str,
+    max_results: int = 25,
+    exclude_channel_id: str = "",
+) -> List[Dict]:
+    """Tìm các kênh đối thủ nổi bật theo từ khóa/ngách chủ đề trên YouTube."""
+    videos = search_youtube_keyword(niche_query, max_results=max_results)
+    grouped: Dict[str, Dict] = {}
+    for v in videos:
+        cid = (v.get("channel_id") or "").strip()
+        curl = (v.get("channel_url") or "").strip()
+        cname = (v.get("channel_name") or "Unknown").strip()
+        key = cid or curl or cname
+        if not key or (exclude_channel_id and cid == exclude_channel_id):
+            continue
+        if not curl and cid.startswith("UC"):
+            curl = f"https://www.youtube.com/channel/{cid}"
+
+        if key not in grouped:
+            grouped[key] = {
+                "channel_id": cid or key,
+                "channel_name": cname,
+                "channel_url": curl,
+                "verified": bool(v.get("channel_is_verified")),
+                "hits_in_search": 0,
+                "total_views_sample": 0,
+                "top_video_views": 0,
+                "sample_title": v.get("title", ""),
+                "sample_thumbnail": v.get("thumbnail", ""),
+            }
+        g = grouped[key]
+        g["hits_in_search"] += 1
+        views = int(v.get("views") or 0)
+        g["total_views_sample"] += views
+        if views >= g["top_video_views"]:
+            g["top_video_views"] = views
+            g["sample_title"] = v.get("title", "")
+            g["sample_thumbnail"] = v.get("thumbnail", "")
+
+    ranked = sorted(
+        grouped.values(),
+        key=lambda x: (x["hits_in_search"], x["top_video_views"]),
+        reverse=True,
+    )
+    return ranked[:12]
+
+
 def extract_video_id(video_input: str) -> str:
     """Trích xuất video_id (11 ký tự) từ mọi dạng link YouTube hoặc ID trực tiếp."""
     s = (video_input or "").strip()

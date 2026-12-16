@@ -1,10 +1,43 @@
 import base64
 import json
+import time
 import urllib.request
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 from youtube_transcript_api import YouTubeTranscriptApi
 from google import genai
 from google.genai import types
+
+
+def _generate_with_fallback(
+    client: genai.Client,
+    model_name: str,
+    contents,
+    config: Optional[types.GenerateContentConfig] = None,
+):
+    """Gọi Gemini có tự động retry và fallback sang model nhẹ hơn nếu gặp lỗi 503 quá tải."""
+    candidates = [model_name]
+    for fb in ("gemini-3.5-flash-lite", "gemini-2.5-flash"):
+        if fb not in candidates:
+            candidates.append(fb)
+
+    last_exc = None
+    for idx, mdl in enumerate(candidates):
+        for attempt in range(2):
+            try:
+                kwargs = {"model": mdl, "contents": contents}
+                if config is not None:
+                    kwargs["config"] = config
+                return client.models.generate_content(**kwargs)
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc).upper()
+                is_transient = ("503" in msg or "UNAVAILABLE" in msg or "OVERLOADED" in msg or "429" in msg)
+                if not is_transient:
+                    raise
+                if attempt == 0:
+                    time.sleep(1.5)
+        # Chuyển sang model fallback tiếp theo
+    raise last_exc
 
 
 def fetch_transcript(video_id: str, languages: Tuple[str, ...] = ("vi", "en")) -> str:
@@ -180,8 +213,9 @@ Trả về đúng định dạng JSON là một mảng các object, mỗi object
 - "inspired_by": Ghi ngắn gọn ý tưởng này bắt sóng từ video/từ khóa Outlier nào ở trên.
 """
 
-    response = client.models.generate_content(
-        model=model_name,
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -242,8 +276,9 @@ Trả về JSON gồm đúng 2 trường:
 2. "seo_tags": Mảng gồm 15 đến 20 từ khóa (tags) chuẩn SEO YouTube liên quan mật thiết tới chủ đề video.
 """
 
-    response = client.models.generate_content(
-        model=model_name,
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -296,8 +331,9 @@ Trả về JSON gồm đúng 4 trường:
 4. "strategy_notes": 3 gạch đầu dòng ngắn gọn (Tiếng Việt) chỉ rõ cách vượt mặt video gốc này.
 """
 
-    response = client.models.generate_content(
-        model=model_name,
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -407,4 +443,183 @@ Trả về đúng định dạng JSON gồm các trường sau:
         "win_reason": str(parsed.get("win_reason", "")).strip(),
         "criteria": parsed.get("criteria") if isinstance(parsed.get("criteria"), list) else [],
         "improvements": [str(x).strip() for x in (parsed.get("improvements") or []) if str(x).strip()],
+    }
+
+
+def generate_channel_optimization_plan(
+    api_key: str,
+    my_channel: Dict,
+    comparison: Dict,
+    model_name: str = "gemini-3.8-flash",
+) -> str:
+    """
+    Dùng Gemini phân tích nội dung kênh của người dùng so với kênh đối thủ
+    và đề xuất chiến lược tối ưu tăng trưởng cụ thể.
+    """
+    client = genai.Client(api_key=api_key)
+
+    kpis = comparison.get("kpis", {})
+    my_kpi = kpis.get("my", {})
+    comp_kpi = kpis.get("competitors", {})
+
+    my_winners_txt = "\n".join(
+        f"- \"{v.get('title')}\" ({v.get('views', 0):,} views | {v.get('outlier_score', 1.0)}x | {v.get('duration_min', '?')} phút)"
+        for v in (comparison.get("my_top_winners") or [])[:5]
+    ) or "- Chưa có dữ liệu"
+
+    my_under_txt = "\n".join(
+        f"- \"{v.get('title')}\" ({v.get('views', 0):,} views | {v.get('outlier_score', 1.0)}x | {v.get('duration_min', '?')} phút)"
+        for v in (comparison.get("my_underperformers") or [])[:5]
+    ) or "- Chưa có dữ liệu"
+
+    comp_winners_txt = "\n".join(
+        f"- [{v.get('channel_name')}] \"{v.get('title')}\" ({v.get('views', 0):,} views | {v.get('outlier_score', 1.0)}x | {v.get('duration_min', '?')} phút)"
+        for v in (comparison.get("comp_top_winners") or [])[:6]
+    ) or "- Chưa có kênh đối thủ"
+
+    gaps_txt = ", ".join(
+        f"{g['keyword']} ({g['comp_outlier_hits']} lần)"
+        for g in (comparison.get("missing_opportunities") or [])[:12]
+    ) or "Chưa phát hiện khoảng trống rõ rệt"
+
+    prompt = f"""
+Bạn là Giám đốc Chiến lược Tăng trưởng YouTube (YouTube Growth Strategist).
+Hãy phân tích dữ liệu thực tế của kênh người dùng so với các kênh đối thủ cùng ngách và đưa ra bản kế hoạch tối ưu sắc bén bằng tiếng Việt.
+
+## HỒ SƠ KÊNH CỦA TÔI
+- Tên kênh: {my_channel.get('title', 'Kênh của tôi')} ({my_channel.get('subscriber_count', 0):,} subscribers, {my_channel.get('video_count', 0)} video tổng)
+- Trung vị lượt xem/video: {my_kpi.get('median_views', 0):,} | Tỷ lệ đột phá (>=1.5x): {my_kpi.get('win_rate', 0)}% | Tương tác: {my_kpi.get('engagement_rate', 0)}%
+- Thời lượng TB: {my_kpi.get('avg_duration_min', 0)} phút (Mạnh nhất: {my_kpi.get('best_duration', '—')})
+- Công thức tiêu đề hiệu quả nhất: {my_kpi.get('best_pattern', '—')}
+
+### Top Video Đột Phá của Kênh Tôi:
+{my_winners_txt}
+
+### Top Video Hụt Hơi của Kênh Tôi:
+{my_under_txt}
+
+## DỮ LIỆU KÊNH ĐỐI THỦ CÙNG NGÁCH
+- Số kênh đối thủ: {comp_kpi.get('channel_count', 0)} | Số video quét: {comp_kpi.get('video_count', 0)}
+- Trung vị lượt xem/video: {comp_kpi.get('median_views', 0):,} | Tỷ lệ đột phá (>=1.5x): {comp_kpi.get('win_rate', 0)}%
+- Thời lượng mạnh nhất của đối thủ: {comp_kpi.get('best_duration', '—')} | Công thức tiêu đề thắng: {comp_kpi.get('best_pattern', '—')}
+
+### Top Video Đột Phá của Đối Thủ:
+{comp_winners_txt}
+
+### Từ khóa/Chủ đề Đối Thủ đang thắng nhưng Kênh Tôi chưa làm:
+{gaps_txt}
+
+---
+Hãy trả về DUY NHẤT một JSON hợp lệ (không bọc markdown code fence) theo đúng cấu trúc sau để hệ thống hiển thị thành các thẻ trực quan (toàn bộ nội dung bằng tiếng Việt tự nhiên, sắc bén, đi thẳng vào hành động):
+
+{{
+  "diagnosis": {{
+    "summary": "Tóm tắt 2 câu chẩn đoán vị thế kênh của tôi so với đối thủ.",
+    "strengths": ["Điểm mạnh 1 cần giữ", "Điểm mạnh 2 cần nhân bản"],
+    "bottlenecks": ["Điểm nghẽn 1 đang kìm hãm đề xuất", "Điểm nghẽn 2 cần sửa ngay"]
+  }},
+  "keywords_and_tags": {{
+    "niche_keywords": ["từ khóa ngách 1", "từ khóa ngách 2", "từ khóa ngách 3", "từ khóa ngách 4", "từ khóa ngách 5", "từ khóa ngách 6", "từ khóa ngách 7", "từ khóa ngách 8"],
+    "recommended_tags": ["tag 1", "tag 2", "tag 3", "tag 4", "tag 5", "tag 6", "tag 7", "tag 8", "tag 9", "tag 10", "tag 11", "tag 12", "tag 13", "tag 14", "tag 15"],
+    "thumbnail_style_rules": [
+      "Quy tắc bố cục/màu sắc ảnh bìa 1 phù hợp ngách",
+      "Quy tắc chữ trên ảnh bìa (tối đa 3-4 chữ tương phản cao)",
+      "Quy tắc biểu cảm/vật thể gây tò mò"
+    ]
+  }},
+  "video_ideas": [
+    {{
+      "title": "Tiêu đề video mới CTR cao #1",
+      "thumbnail_concept": "Mô tả chi tiết ảnh bìa: bối cảnh, nhân vật/vật thể, màu chủ đạo, bố cục 2 vế đối lập",
+      "thumbnail_text": "2-4 chữ ngắn gọn đặt lên ảnh bìa",
+      "hook_angle": "Câu mở đầu 15 giây đầu giữ chân người xem",
+      "keywords": ["từ khóa chính 1", "từ khóa chính 2", "từ khóa chính 3"],
+      "tags": ["tag video 1", "tag video 2", "tag video 3", "tag video 4", "tag video 5", "tag video 6"]
+    }}
+  ],
+  "repackage_underperformers": [
+    {{
+      "original_title": "Tiêu đề video hụt hơi gốc của kênh tôi",
+      "new_titles": ["Phương án tiêu đề mới CTR cao 1", "Phương án tiêu đề mới CTR cao 2"],
+      "new_thumbnail": "Gợi ý làm lại ảnh bìa mới cụ thể (màu sắc, chữ trên ảnh, điểm nhấn)",
+      "new_tags": ["tag tối ưu 1", "tag tối ưu 2", "tag tối ưu 3", "tag tối ưu 4", "tag tối ưu 5", "tag tối ưu 6"]
+    }}
+  ],
+  "duration_and_retention": {{
+    "target_duration": "Khung thời lượng mục tiêu (VD: Shorts 45-55s + Video dài 8-12 phút)",
+    "advice": "Hướng dẫn nhịp độ dựng, điểm chuyển cảnh và cấu trúc giữ chân phù hợp dữ liệu đối thủ."
+  }},
+  "action_plan_30_days": [
+    {{"week": "Tuần 1", "focus": "Trọng tâm tuần 1", "tasks": ["Việc cụ thể 1", "Việc cụ thể 2"]}},
+    {{"week": "Tuần 2", "focus": "Trọng tâm tuần 2", "tasks": ["Việc cụ thể 1", "Việc cụ thể 2"]}},
+    {{"week": "Tuần 3", "focus": "Trọng tâm tuần 3", "tasks": ["Việc cụ thể 1", "Việc cụ thể 2"]}},
+    {{"week": "Tuần 4", "focus": "Trọng tâm tuần 4", "tasks": ["Việc cụ thể 1", "Việc cụ thể 2"]}}
+  ]
+}}
+
+Yêu cầu: "video_ideas" gồm đúng 4 ý tưởng Content Gap sát ngách nhất; "repackage_underperformers" gồm đúng 3 video hụt hơi từ danh sách trên (nếu kênh có ít hơn 3 video thì lấy hết).
+"""
+
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+        ),
+    )
+    # Chuẩn hóa lại JSON để đảm bảo hợp lệ trước khi lưu cache
+    parsed = json.loads(response.text)
+    return json.dumps(parsed, ensure_ascii=False)
+
+
+def suggest_competitor_search_queries(
+    api_key: str,
+    my_channel: Dict,
+    my_videos: List[Dict],
+    model_name: str = "gemini-3.8-flash",
+) -> Dict:
+    """
+    Dùng Gemini đọc mô tả kênh + tiêu đề các video của người dùng để xác định ngách
+    và sinh ra 3 từ khóa tìm kiếm chính xác nhất nhằm phát hiện kênh đối thủ trên YouTube.
+    """
+    client = genai.Client(api_key=api_key)
+    sample_titles = "\n".join(f"- {v.get('title', '')}" for v in my_videos[:15]) or "- Chưa có video"
+    desc = (my_channel.get("description") or "")[:600]
+
+    prompt = f"""
+Bạn là chuyên gia phân tích ngách YouTube.
+Dưới đây là thông tin một kênh YouTube của người dùng:
+- Tên kênh: {my_channel.get('title', '')}
+- Mô tả kênh: {desc}
+- Một số tiêu đề video trên kênh:
+{sample_titles}
+
+Hãy xác định đúng ngách nội dung và ngôn ngữ của kênh này, rồi trả về DUY NHẤT JSON hợp lệ theo mẫu sau:
+{{
+  "niche_summary": "Mô tả ngắn gọn 1 câu bằng tiếng Việt về ngách của kênh này",
+  "search_queries": [
+    "cụm từ khóa tìm kiếm YouTube sát ngách nhất 1",
+    "cụm từ khóa tìm kiếm YouTube sát ngách nhất 2",
+    "cụm từ khóa tìm kiếm YouTube sát ngách nhất 3"
+  ]
+}}
+
+Lưu ý:
+- "search_queries" phải đúng ngôn ngữ mà khán giả của kênh hay tìm trên YouTube (VD tiếng Việt nếu kênh tiếng Việt, không viết quá chung chung).
+- Mỗi query dài 2–5 từ để YouTube Search trả về nhiều kênh đối thủ cùng ngách.
+"""
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+        ),
+    )
+    parsed = json.loads(response.text)
+    queries = [str(q).strip() for q in (parsed.get("search_queries") or []) if str(q).strip()][:3]
+    return {
+        "niche_summary": str(parsed.get("niche_summary") or "").strip(),
+        "search_queries": queries,
     }

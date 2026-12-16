@@ -2,7 +2,7 @@ import json
 import os
 import sqlite3
 from datetime import datetime, timezone
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "yt_tracker.db")
@@ -119,6 +119,79 @@ def init_db():
         )
     """)
 
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS google_auth (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            google_sub TEXT,
+            email TEXT,
+            name TEXT,
+            picture TEXT,
+            access_token TEXT,
+            refresh_token TEXT,
+            expires_at TEXT,
+            selected_channel_id TEXT,
+            updated_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS my_channels (
+            channel_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            custom_url TEXT,
+            description TEXT,
+            thumbnail TEXT,
+            uploads_playlist_id TEXT,
+            subscriber_count INTEGER DEFAULT 0,
+            view_count INTEGER DEFAULT 0,
+            video_count INTEGER DEFAULT 0,
+            google_email TEXT,
+            synced_at TEXT
+        )
+    """)
+
+    cur.execute("PRAGMA table_info(my_channels)")
+    mc_cols = {r["name"] for r in cur.fetchall()}
+    if "google_email" not in mc_cols:
+        cur.execute("ALTER TABLE my_channels ADD COLUMN google_email TEXT")
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS my_channel_videos (
+            video_id TEXT PRIMARY KEY,
+            channel_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            upload_date TEXT,
+            duration INTEGER,
+            url TEXT NOT NULL,
+            thumbnail TEXT,
+            view_count INTEGER DEFAULT 0,
+            like_count INTEGER DEFAULT 0,
+            comment_count INTEGER DEFAULT 0,
+            tags_json TEXT,
+            description TEXT,
+            scraped_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS channel_optimizations (
+            cache_key TEXT PRIMARY KEY,
+            my_channel_id TEXT NOT NULL,
+            competitor_scope TEXT NOT NULL,
+            report_md TEXT NOT NULL,
+            model_name TEXT,
+            created_at TEXT NOT NULL
+        )
+    """)
+
     cur.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_video ON view_snapshots(video_id, scraped_at)")
     conn.commit()
     conn.close()
@@ -179,6 +252,261 @@ def get_all_channels() -> List[Dict]:
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
     return rows
+
+
+# ─── App Settings, Google OAuth & My Channel Helpers ─────────────────────────
+
+def set_app_setting(key: str, value: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+    """, (key, value, now))
+    conn.commit()
+    conn.close()
+
+
+def get_app_setting(key: str) -> Optional[str]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
+    row = cur.fetchone()
+    conn.close()
+    return row["value"] if row else None
+
+
+def save_google_auth(
+    google_sub: str,
+    email: str,
+    name: str,
+    picture: str,
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    selected_channel_id: Optional[str] = None,
+):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("SELECT refresh_token, selected_channel_id FROM google_auth WHERE id = 1")
+    existing = cur.fetchone()
+    final_refresh = refresh_token or (existing["refresh_token"] if existing else None)
+    final_selected = selected_channel_id or (existing["selected_channel_id"] if existing else None)
+    cur.execute("""
+        INSERT INTO google_auth (
+            id, google_sub, email, name, picture,
+            access_token, refresh_token, expires_at, selected_channel_id, updated_at
+        )
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            email = excluded.email,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_auth.refresh_token),
+            expires_at = excluded.expires_at,
+            selected_channel_id = COALESCE(excluded.selected_channel_id, google_auth.selected_channel_id),
+            updated_at = excluded.updated_at
+    """, (
+        google_sub, email, name, picture,
+        access_token, final_refresh, expires_at, final_selected, now,
+    ))
+    conn.commit()
+    conn.close()
+
+
+def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        UPDATE google_auth
+        SET access_token = ?,
+            refresh_token = COALESCE(?, refresh_token),
+            expires_at = ?,
+            updated_at = ?
+        WHERE id = 1
+    """, (access_token, refresh_token, expires_at, now))
+    conn.commit()
+    conn.close()
+
+
+def set_selected_my_channel(channel_id: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_auth() -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_auth WHERE id = 1")
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def clear_google_auth():
+    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_auth")
+    conn.commit()
+    conn.close()
+
+
+def save_my_channels(channels: List[Dict], google_email: str = ""):
+    conn = get_connection()
+    cur = conn.cursor()
+    for ch in channels:
+        cur.execute("""
+            INSERT INTO my_channels (
+                channel_id, title, custom_url, description, thumbnail,
+                uploads_playlist_id, subscriber_count, view_count, video_count, google_email, synced_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(channel_id) DO UPDATE SET
+                title = excluded.title,
+                custom_url = excluded.custom_url,
+                description = excluded.description,
+                thumbnail = excluded.thumbnail,
+                uploads_playlist_id = excluded.uploads_playlist_id,
+                subscriber_count = excluded.subscriber_count,
+                view_count = excluded.view_count,
+                video_count = excluded.video_count,
+                google_email = CASE WHEN excluded.google_email != '' THEN excluded.google_email ELSE my_channels.google_email END,
+                synced_at = COALESCE(excluded.synced_at, my_channels.synced_at)
+        """, (
+            ch["channel_id"],
+            ch["title"],
+            ch.get("custom_url", ""),
+            ch.get("description", ""),
+            ch.get("thumbnail", ""),
+            ch.get("uploads_playlist_id", ""),
+            int(ch.get("subscriber_count") or 0),
+            int(ch.get("view_count") or 0),
+            int(ch.get("video_count") or 0),
+            google_email or ch.get("google_email", ""),
+            ch.get("synced_at"),
+        ))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channels(google_email: Optional[str] = None) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    if google_email:
+        cur.execute(
+            "SELECT * FROM my_channels WHERE google_email = ? ORDER BY subscriber_count DESC",
+            (google_email,),
+        )
+    else:
+        cur.execute("SELECT * FROM my_channels ORDER BY synced_at DESC, subscriber_count DESC")
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_my_channel_by_id(channel_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM my_channels WHERE channel_id = ?", (channel_id,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def save_my_channel_videos(channel_id: str, videos: List[Dict]):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("DELETE FROM my_channel_videos WHERE channel_id = ?", (channel_id,))
+    for v in videos:
+        cur.execute("""
+            INSERT INTO my_channel_videos (
+                video_id, channel_id, title, upload_date, duration, url, thumbnail,
+                view_count, like_count, comment_count, tags_json, description, scraped_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            v["video_id"],
+            channel_id,
+            v["title"],
+            v.get("upload_date"),
+            v.get("duration"),
+            v["url"],
+            v.get("thumbnail"),
+            int(v.get("view_count") or 0),
+            int(v.get("like_count") or 0),
+            int(v.get("comment_count") or 0),
+            json.dumps(v.get("tags") or [], ensure_ascii=False),
+            v.get("description") or "",
+            now,
+        ))
+    cur.execute("UPDATE my_channels SET synced_at = ? WHERE channel_id = ?", (now, channel_id))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channel_videos_for_analytics(channel_id: str) -> Tuple[List[Dict], List[Dict]]:
+    """Trả về (rows_for_build_analytics_df, raw_rows_with_engagement)."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT v.*, COALESCE(c.title, 'Kênh của tôi') AS channel_name
+        FROM my_channel_videos v
+        LEFT JOIN my_channels c ON v.channel_id = c.channel_id
+        WHERE v.channel_id = ?
+        ORDER BY v.upload_date DESC
+    """, (channel_id,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+
+    analytics_rows = []
+    for r in rows:
+        r_copy = dict(r)
+        r_copy["tags"] = json.loads(r.get("tags_json") or "[]")
+        r_copy["has_ai_cache"] = 0
+        r_copy["snapshots"] = [{"view_count": r["view_count"], "scraped_at": r["scraped_at"]}]
+        analytics_rows.append(r_copy)
+    return analytics_rows, rows
+
+
+def save_channel_optimization(my_channel_id: str, competitor_scope: str, report_md: str, model_name: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("""
+        INSERT INTO channel_optimizations (cache_key, my_channel_id, competitor_scope, report_md, model_name, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cache_key) DO UPDATE SET
+            report_md = excluded.report_md,
+            model_name = excluded.model_name,
+            created_at = excluded.created_at
+    """, (cache_key, my_channel_id, competitor_scope, report_md, model_name, now))
+    conn.commit()
+    conn.close()
+
+
+def get_cached_channel_optimization(my_channel_id: str, competitor_scope: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("SELECT * FROM channel_optimizations WHERE cache_key = ?", (cache_key,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
 
 
 def delete_channel(channel_id: str):
@@ -243,6 +571,261 @@ def get_video_snapshots(video_id: str, limit: int = 100) -> List[Dict]:
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
     return rows
+
+
+# ─── App Settings, Google OAuth & My Channel Helpers ─────────────────────────
+
+def set_app_setting(key: str, value: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+    """, (key, value, now))
+    conn.commit()
+    conn.close()
+
+
+def get_app_setting(key: str) -> Optional[str]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
+    row = cur.fetchone()
+    conn.close()
+    return row["value"] if row else None
+
+
+def save_google_auth(
+    google_sub: str,
+    email: str,
+    name: str,
+    picture: str,
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    selected_channel_id: Optional[str] = None,
+):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("SELECT refresh_token, selected_channel_id FROM google_auth WHERE id = 1")
+    existing = cur.fetchone()
+    final_refresh = refresh_token or (existing["refresh_token"] if existing else None)
+    final_selected = selected_channel_id or (existing["selected_channel_id"] if existing else None)
+    cur.execute("""
+        INSERT INTO google_auth (
+            id, google_sub, email, name, picture,
+            access_token, refresh_token, expires_at, selected_channel_id, updated_at
+        )
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            email = excluded.email,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_auth.refresh_token),
+            expires_at = excluded.expires_at,
+            selected_channel_id = COALESCE(excluded.selected_channel_id, google_auth.selected_channel_id),
+            updated_at = excluded.updated_at
+    """, (
+        google_sub, email, name, picture,
+        access_token, final_refresh, expires_at, final_selected, now,
+    ))
+    conn.commit()
+    conn.close()
+
+
+def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        UPDATE google_auth
+        SET access_token = ?,
+            refresh_token = COALESCE(?, refresh_token),
+            expires_at = ?,
+            updated_at = ?
+        WHERE id = 1
+    """, (access_token, refresh_token, expires_at, now))
+    conn.commit()
+    conn.close()
+
+
+def set_selected_my_channel(channel_id: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_auth() -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_auth WHERE id = 1")
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def clear_google_auth():
+    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_auth")
+    conn.commit()
+    conn.close()
+
+
+def save_my_channels(channels: List[Dict], google_email: str = ""):
+    conn = get_connection()
+    cur = conn.cursor()
+    for ch in channels:
+        cur.execute("""
+            INSERT INTO my_channels (
+                channel_id, title, custom_url, description, thumbnail,
+                uploads_playlist_id, subscriber_count, view_count, video_count, google_email, synced_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(channel_id) DO UPDATE SET
+                title = excluded.title,
+                custom_url = excluded.custom_url,
+                description = excluded.description,
+                thumbnail = excluded.thumbnail,
+                uploads_playlist_id = excluded.uploads_playlist_id,
+                subscriber_count = excluded.subscriber_count,
+                view_count = excluded.view_count,
+                video_count = excluded.video_count,
+                google_email = CASE WHEN excluded.google_email != '' THEN excluded.google_email ELSE my_channels.google_email END,
+                synced_at = COALESCE(excluded.synced_at, my_channels.synced_at)
+        """, (
+            ch["channel_id"],
+            ch["title"],
+            ch.get("custom_url", ""),
+            ch.get("description", ""),
+            ch.get("thumbnail", ""),
+            ch.get("uploads_playlist_id", ""),
+            int(ch.get("subscriber_count") or 0),
+            int(ch.get("view_count") or 0),
+            int(ch.get("video_count") or 0),
+            google_email or ch.get("google_email", ""),
+            ch.get("synced_at"),
+        ))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channels(google_email: Optional[str] = None) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    if google_email:
+        cur.execute(
+            "SELECT * FROM my_channels WHERE google_email = ? ORDER BY subscriber_count DESC",
+            (google_email,),
+        )
+    else:
+        cur.execute("SELECT * FROM my_channels ORDER BY synced_at DESC, subscriber_count DESC")
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_my_channel_by_id(channel_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM my_channels WHERE channel_id = ?", (channel_id,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def save_my_channel_videos(channel_id: str, videos: List[Dict]):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("DELETE FROM my_channel_videos WHERE channel_id = ?", (channel_id,))
+    for v in videos:
+        cur.execute("""
+            INSERT INTO my_channel_videos (
+                video_id, channel_id, title, upload_date, duration, url, thumbnail,
+                view_count, like_count, comment_count, tags_json, description, scraped_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            v["video_id"],
+            channel_id,
+            v["title"],
+            v.get("upload_date"),
+            v.get("duration"),
+            v["url"],
+            v.get("thumbnail"),
+            int(v.get("view_count") or 0),
+            int(v.get("like_count") or 0),
+            int(v.get("comment_count") or 0),
+            json.dumps(v.get("tags") or [], ensure_ascii=False),
+            v.get("description") or "",
+            now,
+        ))
+    cur.execute("UPDATE my_channels SET synced_at = ? WHERE channel_id = ?", (now, channel_id))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channel_videos_for_analytics(channel_id: str) -> Tuple[List[Dict], List[Dict]]:
+    """Trả về (rows_for_build_analytics_df, raw_rows_with_engagement)."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT v.*, COALESCE(c.title, 'Kênh của tôi') AS channel_name
+        FROM my_channel_videos v
+        LEFT JOIN my_channels c ON v.channel_id = c.channel_id
+        WHERE v.channel_id = ?
+        ORDER BY v.upload_date DESC
+    """, (channel_id,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+
+    analytics_rows = []
+    for r in rows:
+        r_copy = dict(r)
+        r_copy["tags"] = json.loads(r.get("tags_json") or "[]")
+        r_copy["has_ai_cache"] = 0
+        r_copy["snapshots"] = [{"view_count": r["view_count"], "scraped_at": r["scraped_at"]}]
+        analytics_rows.append(r_copy)
+    return analytics_rows, rows
+
+
+def save_channel_optimization(my_channel_id: str, competitor_scope: str, report_md: str, model_name: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("""
+        INSERT INTO channel_optimizations (cache_key, my_channel_id, competitor_scope, report_md, model_name, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cache_key) DO UPDATE SET
+            report_md = excluded.report_md,
+            model_name = excluded.model_name,
+            created_at = excluded.created_at
+    """, (cache_key, my_channel_id, competitor_scope, report_md, model_name, now))
+    conn.commit()
+    conn.close()
+
+
+def get_cached_channel_optimization(my_channel_id: str, competitor_scope: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("SELECT * FROM channel_optimizations WHERE cache_key = ?", (cache_key,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
 
 
 def get_ai_analysis(video_id: str) -> Optional[Dict]:
@@ -323,6 +906,261 @@ def get_recent_scheduler_runs(limit: int = 5) -> List[Dict]:
     return rows
 
 
+# ─── App Settings, Google OAuth & My Channel Helpers ─────────────────────────
+
+def set_app_setting(key: str, value: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+    """, (key, value, now))
+    conn.commit()
+    conn.close()
+
+
+def get_app_setting(key: str) -> Optional[str]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
+    row = cur.fetchone()
+    conn.close()
+    return row["value"] if row else None
+
+
+def save_google_auth(
+    google_sub: str,
+    email: str,
+    name: str,
+    picture: str,
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    selected_channel_id: Optional[str] = None,
+):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("SELECT refresh_token, selected_channel_id FROM google_auth WHERE id = 1")
+    existing = cur.fetchone()
+    final_refresh = refresh_token or (existing["refresh_token"] if existing else None)
+    final_selected = selected_channel_id or (existing["selected_channel_id"] if existing else None)
+    cur.execute("""
+        INSERT INTO google_auth (
+            id, google_sub, email, name, picture,
+            access_token, refresh_token, expires_at, selected_channel_id, updated_at
+        )
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            email = excluded.email,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_auth.refresh_token),
+            expires_at = excluded.expires_at,
+            selected_channel_id = COALESCE(excluded.selected_channel_id, google_auth.selected_channel_id),
+            updated_at = excluded.updated_at
+    """, (
+        google_sub, email, name, picture,
+        access_token, final_refresh, expires_at, final_selected, now,
+    ))
+    conn.commit()
+    conn.close()
+
+
+def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        UPDATE google_auth
+        SET access_token = ?,
+            refresh_token = COALESCE(?, refresh_token),
+            expires_at = ?,
+            updated_at = ?
+        WHERE id = 1
+    """, (access_token, refresh_token, expires_at, now))
+    conn.commit()
+    conn.close()
+
+
+def set_selected_my_channel(channel_id: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_auth() -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_auth WHERE id = 1")
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def clear_google_auth():
+    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_auth")
+    conn.commit()
+    conn.close()
+
+
+def save_my_channels(channels: List[Dict], google_email: str = ""):
+    conn = get_connection()
+    cur = conn.cursor()
+    for ch in channels:
+        cur.execute("""
+            INSERT INTO my_channels (
+                channel_id, title, custom_url, description, thumbnail,
+                uploads_playlist_id, subscriber_count, view_count, video_count, google_email, synced_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(channel_id) DO UPDATE SET
+                title = excluded.title,
+                custom_url = excluded.custom_url,
+                description = excluded.description,
+                thumbnail = excluded.thumbnail,
+                uploads_playlist_id = excluded.uploads_playlist_id,
+                subscriber_count = excluded.subscriber_count,
+                view_count = excluded.view_count,
+                video_count = excluded.video_count,
+                google_email = CASE WHEN excluded.google_email != '' THEN excluded.google_email ELSE my_channels.google_email END,
+                synced_at = COALESCE(excluded.synced_at, my_channels.synced_at)
+        """, (
+            ch["channel_id"],
+            ch["title"],
+            ch.get("custom_url", ""),
+            ch.get("description", ""),
+            ch.get("thumbnail", ""),
+            ch.get("uploads_playlist_id", ""),
+            int(ch.get("subscriber_count") or 0),
+            int(ch.get("view_count") or 0),
+            int(ch.get("video_count") or 0),
+            google_email or ch.get("google_email", ""),
+            ch.get("synced_at"),
+        ))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channels(google_email: Optional[str] = None) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    if google_email:
+        cur.execute(
+            "SELECT * FROM my_channels WHERE google_email = ? ORDER BY subscriber_count DESC",
+            (google_email,),
+        )
+    else:
+        cur.execute("SELECT * FROM my_channels ORDER BY synced_at DESC, subscriber_count DESC")
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_my_channel_by_id(channel_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM my_channels WHERE channel_id = ?", (channel_id,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def save_my_channel_videos(channel_id: str, videos: List[Dict]):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("DELETE FROM my_channel_videos WHERE channel_id = ?", (channel_id,))
+    for v in videos:
+        cur.execute("""
+            INSERT INTO my_channel_videos (
+                video_id, channel_id, title, upload_date, duration, url, thumbnail,
+                view_count, like_count, comment_count, tags_json, description, scraped_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            v["video_id"],
+            channel_id,
+            v["title"],
+            v.get("upload_date"),
+            v.get("duration"),
+            v["url"],
+            v.get("thumbnail"),
+            int(v.get("view_count") or 0),
+            int(v.get("like_count") or 0),
+            int(v.get("comment_count") or 0),
+            json.dumps(v.get("tags") or [], ensure_ascii=False),
+            v.get("description") or "",
+            now,
+        ))
+    cur.execute("UPDATE my_channels SET synced_at = ? WHERE channel_id = ?", (now, channel_id))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channel_videos_for_analytics(channel_id: str) -> Tuple[List[Dict], List[Dict]]:
+    """Trả về (rows_for_build_analytics_df, raw_rows_with_engagement)."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT v.*, COALESCE(c.title, 'Kênh của tôi') AS channel_name
+        FROM my_channel_videos v
+        LEFT JOIN my_channels c ON v.channel_id = c.channel_id
+        WHERE v.channel_id = ?
+        ORDER BY v.upload_date DESC
+    """, (channel_id,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+
+    analytics_rows = []
+    for r in rows:
+        r_copy = dict(r)
+        r_copy["tags"] = json.loads(r.get("tags_json") or "[]")
+        r_copy["has_ai_cache"] = 0
+        r_copy["snapshots"] = [{"view_count": r["view_count"], "scraped_at": r["scraped_at"]}]
+        analytics_rows.append(r_copy)
+    return analytics_rows, rows
+
+
+def save_channel_optimization(my_channel_id: str, competitor_scope: str, report_md: str, model_name: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("""
+        INSERT INTO channel_optimizations (cache_key, my_channel_id, competitor_scope, report_md, model_name, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cache_key) DO UPDATE SET
+            report_md = excluded.report_md,
+            model_name = excluded.model_name,
+            created_at = excluded.created_at
+    """, (cache_key, my_channel_id, competitor_scope, report_md, model_name, now))
+    conn.commit()
+    conn.close()
+
+
+def get_cached_channel_optimization(my_channel_id: str, competitor_scope: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("SELECT * FROM channel_optimizations WHERE cache_key = ?", (cache_key,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
 def save_keyword_search(keyword_display: str, report: Dict):
     conn = get_connection()
     cur = conn.cursor()
@@ -385,6 +1223,261 @@ def get_recent_keyword_searches(limit: int = 12) -> List[Dict]:
     return rows
 
 
+# ─── App Settings, Google OAuth & My Channel Helpers ─────────────────────────
+
+def set_app_setting(key: str, value: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+    """, (key, value, now))
+    conn.commit()
+    conn.close()
+
+
+def get_app_setting(key: str) -> Optional[str]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
+    row = cur.fetchone()
+    conn.close()
+    return row["value"] if row else None
+
+
+def save_google_auth(
+    google_sub: str,
+    email: str,
+    name: str,
+    picture: str,
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    selected_channel_id: Optional[str] = None,
+):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("SELECT refresh_token, selected_channel_id FROM google_auth WHERE id = 1")
+    existing = cur.fetchone()
+    final_refresh = refresh_token or (existing["refresh_token"] if existing else None)
+    final_selected = selected_channel_id or (existing["selected_channel_id"] if existing else None)
+    cur.execute("""
+        INSERT INTO google_auth (
+            id, google_sub, email, name, picture,
+            access_token, refresh_token, expires_at, selected_channel_id, updated_at
+        )
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            email = excluded.email,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_auth.refresh_token),
+            expires_at = excluded.expires_at,
+            selected_channel_id = COALESCE(excluded.selected_channel_id, google_auth.selected_channel_id),
+            updated_at = excluded.updated_at
+    """, (
+        google_sub, email, name, picture,
+        access_token, final_refresh, expires_at, final_selected, now,
+    ))
+    conn.commit()
+    conn.close()
+
+
+def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        UPDATE google_auth
+        SET access_token = ?,
+            refresh_token = COALESCE(?, refresh_token),
+            expires_at = ?,
+            updated_at = ?
+        WHERE id = 1
+    """, (access_token, refresh_token, expires_at, now))
+    conn.commit()
+    conn.close()
+
+
+def set_selected_my_channel(channel_id: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_auth() -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_auth WHERE id = 1")
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def clear_google_auth():
+    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_auth")
+    conn.commit()
+    conn.close()
+
+
+def save_my_channels(channels: List[Dict], google_email: str = ""):
+    conn = get_connection()
+    cur = conn.cursor()
+    for ch in channels:
+        cur.execute("""
+            INSERT INTO my_channels (
+                channel_id, title, custom_url, description, thumbnail,
+                uploads_playlist_id, subscriber_count, view_count, video_count, google_email, synced_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(channel_id) DO UPDATE SET
+                title = excluded.title,
+                custom_url = excluded.custom_url,
+                description = excluded.description,
+                thumbnail = excluded.thumbnail,
+                uploads_playlist_id = excluded.uploads_playlist_id,
+                subscriber_count = excluded.subscriber_count,
+                view_count = excluded.view_count,
+                video_count = excluded.video_count,
+                google_email = CASE WHEN excluded.google_email != '' THEN excluded.google_email ELSE my_channels.google_email END,
+                synced_at = COALESCE(excluded.synced_at, my_channels.synced_at)
+        """, (
+            ch["channel_id"],
+            ch["title"],
+            ch.get("custom_url", ""),
+            ch.get("description", ""),
+            ch.get("thumbnail", ""),
+            ch.get("uploads_playlist_id", ""),
+            int(ch.get("subscriber_count") or 0),
+            int(ch.get("view_count") or 0),
+            int(ch.get("video_count") or 0),
+            google_email or ch.get("google_email", ""),
+            ch.get("synced_at"),
+        ))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channels(google_email: Optional[str] = None) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    if google_email:
+        cur.execute(
+            "SELECT * FROM my_channels WHERE google_email = ? ORDER BY subscriber_count DESC",
+            (google_email,),
+        )
+    else:
+        cur.execute("SELECT * FROM my_channels ORDER BY synced_at DESC, subscriber_count DESC")
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_my_channel_by_id(channel_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM my_channels WHERE channel_id = ?", (channel_id,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def save_my_channel_videos(channel_id: str, videos: List[Dict]):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("DELETE FROM my_channel_videos WHERE channel_id = ?", (channel_id,))
+    for v in videos:
+        cur.execute("""
+            INSERT INTO my_channel_videos (
+                video_id, channel_id, title, upload_date, duration, url, thumbnail,
+                view_count, like_count, comment_count, tags_json, description, scraped_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            v["video_id"],
+            channel_id,
+            v["title"],
+            v.get("upload_date"),
+            v.get("duration"),
+            v["url"],
+            v.get("thumbnail"),
+            int(v.get("view_count") or 0),
+            int(v.get("like_count") or 0),
+            int(v.get("comment_count") or 0),
+            json.dumps(v.get("tags") or [], ensure_ascii=False),
+            v.get("description") or "",
+            now,
+        ))
+    cur.execute("UPDATE my_channels SET synced_at = ? WHERE channel_id = ?", (now, channel_id))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channel_videos_for_analytics(channel_id: str) -> Tuple[List[Dict], List[Dict]]:
+    """Trả về (rows_for_build_analytics_df, raw_rows_with_engagement)."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT v.*, COALESCE(c.title, 'Kênh của tôi') AS channel_name
+        FROM my_channel_videos v
+        LEFT JOIN my_channels c ON v.channel_id = c.channel_id
+        WHERE v.channel_id = ?
+        ORDER BY v.upload_date DESC
+    """, (channel_id,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+
+    analytics_rows = []
+    for r in rows:
+        r_copy = dict(r)
+        r_copy["tags"] = json.loads(r.get("tags_json") or "[]")
+        r_copy["has_ai_cache"] = 0
+        r_copy["snapshots"] = [{"view_count": r["view_count"], "scraped_at": r["scraped_at"]}]
+        analytics_rows.append(r_copy)
+    return analytics_rows, rows
+
+
+def save_channel_optimization(my_channel_id: str, competitor_scope: str, report_md: str, model_name: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("""
+        INSERT INTO channel_optimizations (cache_key, my_channel_id, competitor_scope, report_md, model_name, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cache_key) DO UPDATE SET
+            report_md = excluded.report_md,
+            model_name = excluded.model_name,
+            created_at = excluded.created_at
+    """, (cache_key, my_channel_id, competitor_scope, report_md, model_name, now))
+    conn.commit()
+    conn.close()
+
+
+def get_cached_channel_optimization(my_channel_id: str, competitor_scope: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("SELECT * FROM channel_optimizations WHERE cache_key = ?", (cache_key,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
 def insert_daily_ideas(ideas: List[Dict], model_name: str = "") -> List[Dict]:
     conn = get_connection()
     cur = conn.cursor()
@@ -421,6 +1514,261 @@ def insert_daily_ideas(ideas: List[Dict], model_name: str = "") -> List[Dict]:
     return rows
 
 
+# ─── App Settings, Google OAuth & My Channel Helpers ─────────────────────────
+
+def set_app_setting(key: str, value: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+    """, (key, value, now))
+    conn.commit()
+    conn.close()
+
+
+def get_app_setting(key: str) -> Optional[str]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
+    row = cur.fetchone()
+    conn.close()
+    return row["value"] if row else None
+
+
+def save_google_auth(
+    google_sub: str,
+    email: str,
+    name: str,
+    picture: str,
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    selected_channel_id: Optional[str] = None,
+):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("SELECT refresh_token, selected_channel_id FROM google_auth WHERE id = 1")
+    existing = cur.fetchone()
+    final_refresh = refresh_token or (existing["refresh_token"] if existing else None)
+    final_selected = selected_channel_id or (existing["selected_channel_id"] if existing else None)
+    cur.execute("""
+        INSERT INTO google_auth (
+            id, google_sub, email, name, picture,
+            access_token, refresh_token, expires_at, selected_channel_id, updated_at
+        )
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            email = excluded.email,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_auth.refresh_token),
+            expires_at = excluded.expires_at,
+            selected_channel_id = COALESCE(excluded.selected_channel_id, google_auth.selected_channel_id),
+            updated_at = excluded.updated_at
+    """, (
+        google_sub, email, name, picture,
+        access_token, final_refresh, expires_at, final_selected, now,
+    ))
+    conn.commit()
+    conn.close()
+
+
+def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        UPDATE google_auth
+        SET access_token = ?,
+            refresh_token = COALESCE(?, refresh_token),
+            expires_at = ?,
+            updated_at = ?
+        WHERE id = 1
+    """, (access_token, refresh_token, expires_at, now))
+    conn.commit()
+    conn.close()
+
+
+def set_selected_my_channel(channel_id: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_auth() -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_auth WHERE id = 1")
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def clear_google_auth():
+    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_auth")
+    conn.commit()
+    conn.close()
+
+
+def save_my_channels(channels: List[Dict], google_email: str = ""):
+    conn = get_connection()
+    cur = conn.cursor()
+    for ch in channels:
+        cur.execute("""
+            INSERT INTO my_channels (
+                channel_id, title, custom_url, description, thumbnail,
+                uploads_playlist_id, subscriber_count, view_count, video_count, google_email, synced_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(channel_id) DO UPDATE SET
+                title = excluded.title,
+                custom_url = excluded.custom_url,
+                description = excluded.description,
+                thumbnail = excluded.thumbnail,
+                uploads_playlist_id = excluded.uploads_playlist_id,
+                subscriber_count = excluded.subscriber_count,
+                view_count = excluded.view_count,
+                video_count = excluded.video_count,
+                google_email = CASE WHEN excluded.google_email != '' THEN excluded.google_email ELSE my_channels.google_email END,
+                synced_at = COALESCE(excluded.synced_at, my_channels.synced_at)
+        """, (
+            ch["channel_id"],
+            ch["title"],
+            ch.get("custom_url", ""),
+            ch.get("description", ""),
+            ch.get("thumbnail", ""),
+            ch.get("uploads_playlist_id", ""),
+            int(ch.get("subscriber_count") or 0),
+            int(ch.get("view_count") or 0),
+            int(ch.get("video_count") or 0),
+            google_email or ch.get("google_email", ""),
+            ch.get("synced_at"),
+        ))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channels(google_email: Optional[str] = None) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    if google_email:
+        cur.execute(
+            "SELECT * FROM my_channels WHERE google_email = ? ORDER BY subscriber_count DESC",
+            (google_email,),
+        )
+    else:
+        cur.execute("SELECT * FROM my_channels ORDER BY synced_at DESC, subscriber_count DESC")
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_my_channel_by_id(channel_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM my_channels WHERE channel_id = ?", (channel_id,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def save_my_channel_videos(channel_id: str, videos: List[Dict]):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("DELETE FROM my_channel_videos WHERE channel_id = ?", (channel_id,))
+    for v in videos:
+        cur.execute("""
+            INSERT INTO my_channel_videos (
+                video_id, channel_id, title, upload_date, duration, url, thumbnail,
+                view_count, like_count, comment_count, tags_json, description, scraped_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            v["video_id"],
+            channel_id,
+            v["title"],
+            v.get("upload_date"),
+            v.get("duration"),
+            v["url"],
+            v.get("thumbnail"),
+            int(v.get("view_count") or 0),
+            int(v.get("like_count") or 0),
+            int(v.get("comment_count") or 0),
+            json.dumps(v.get("tags") or [], ensure_ascii=False),
+            v.get("description") or "",
+            now,
+        ))
+    cur.execute("UPDATE my_channels SET synced_at = ? WHERE channel_id = ?", (now, channel_id))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channel_videos_for_analytics(channel_id: str) -> Tuple[List[Dict], List[Dict]]:
+    """Trả về (rows_for_build_analytics_df, raw_rows_with_engagement)."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT v.*, COALESCE(c.title, 'Kênh của tôi') AS channel_name
+        FROM my_channel_videos v
+        LEFT JOIN my_channels c ON v.channel_id = c.channel_id
+        WHERE v.channel_id = ?
+        ORDER BY v.upload_date DESC
+    """, (channel_id,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+
+    analytics_rows = []
+    for r in rows:
+        r_copy = dict(r)
+        r_copy["tags"] = json.loads(r.get("tags_json") or "[]")
+        r_copy["has_ai_cache"] = 0
+        r_copy["snapshots"] = [{"view_count": r["view_count"], "scraped_at": r["scraped_at"]}]
+        analytics_rows.append(r_copy)
+    return analytics_rows, rows
+
+
+def save_channel_optimization(my_channel_id: str, competitor_scope: str, report_md: str, model_name: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("""
+        INSERT INTO channel_optimizations (cache_key, my_channel_id, competitor_scope, report_md, model_name, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cache_key) DO UPDATE SET
+            report_md = excluded.report_md,
+            model_name = excluded.model_name,
+            created_at = excluded.created_at
+    """, (cache_key, my_channel_id, competitor_scope, report_md, model_name, now))
+    conn.commit()
+    conn.close()
+
+
+def get_cached_channel_optimization(my_channel_id: str, competitor_scope: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("SELECT * FROM channel_optimizations WHERE cache_key = ?", (cache_key,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
 def get_daily_ideas(status: Optional[str] = None, limit: int = 80) -> List[Dict]:
     conn = get_connection()
     cur = conn.cursor()
@@ -434,6 +1782,261 @@ def get_daily_ideas(status: Optional[str] = None, limit: int = 80) -> List[Dict]
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
     return rows
+
+
+# ─── App Settings, Google OAuth & My Channel Helpers ─────────────────────────
+
+def set_app_setting(key: str, value: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+    """, (key, value, now))
+    conn.commit()
+    conn.close()
+
+
+def get_app_setting(key: str) -> Optional[str]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
+    row = cur.fetchone()
+    conn.close()
+    return row["value"] if row else None
+
+
+def save_google_auth(
+    google_sub: str,
+    email: str,
+    name: str,
+    picture: str,
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    selected_channel_id: Optional[str] = None,
+):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("SELECT refresh_token, selected_channel_id FROM google_auth WHERE id = 1")
+    existing = cur.fetchone()
+    final_refresh = refresh_token or (existing["refresh_token"] if existing else None)
+    final_selected = selected_channel_id or (existing["selected_channel_id"] if existing else None)
+    cur.execute("""
+        INSERT INTO google_auth (
+            id, google_sub, email, name, picture,
+            access_token, refresh_token, expires_at, selected_channel_id, updated_at
+        )
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            email = excluded.email,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_auth.refresh_token),
+            expires_at = excluded.expires_at,
+            selected_channel_id = COALESCE(excluded.selected_channel_id, google_auth.selected_channel_id),
+            updated_at = excluded.updated_at
+    """, (
+        google_sub, email, name, picture,
+        access_token, final_refresh, expires_at, final_selected, now,
+    ))
+    conn.commit()
+    conn.close()
+
+
+def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        UPDATE google_auth
+        SET access_token = ?,
+            refresh_token = COALESCE(?, refresh_token),
+            expires_at = ?,
+            updated_at = ?
+        WHERE id = 1
+    """, (access_token, refresh_token, expires_at, now))
+    conn.commit()
+    conn.close()
+
+
+def set_selected_my_channel(channel_id: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_auth() -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_auth WHERE id = 1")
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def clear_google_auth():
+    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_auth")
+    conn.commit()
+    conn.close()
+
+
+def save_my_channels(channels: List[Dict], google_email: str = ""):
+    conn = get_connection()
+    cur = conn.cursor()
+    for ch in channels:
+        cur.execute("""
+            INSERT INTO my_channels (
+                channel_id, title, custom_url, description, thumbnail,
+                uploads_playlist_id, subscriber_count, view_count, video_count, google_email, synced_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(channel_id) DO UPDATE SET
+                title = excluded.title,
+                custom_url = excluded.custom_url,
+                description = excluded.description,
+                thumbnail = excluded.thumbnail,
+                uploads_playlist_id = excluded.uploads_playlist_id,
+                subscriber_count = excluded.subscriber_count,
+                view_count = excluded.view_count,
+                video_count = excluded.video_count,
+                google_email = CASE WHEN excluded.google_email != '' THEN excluded.google_email ELSE my_channels.google_email END,
+                synced_at = COALESCE(excluded.synced_at, my_channels.synced_at)
+        """, (
+            ch["channel_id"],
+            ch["title"],
+            ch.get("custom_url", ""),
+            ch.get("description", ""),
+            ch.get("thumbnail", ""),
+            ch.get("uploads_playlist_id", ""),
+            int(ch.get("subscriber_count") or 0),
+            int(ch.get("view_count") or 0),
+            int(ch.get("video_count") or 0),
+            google_email or ch.get("google_email", ""),
+            ch.get("synced_at"),
+        ))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channels(google_email: Optional[str] = None) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    if google_email:
+        cur.execute(
+            "SELECT * FROM my_channels WHERE google_email = ? ORDER BY subscriber_count DESC",
+            (google_email,),
+        )
+    else:
+        cur.execute("SELECT * FROM my_channels ORDER BY synced_at DESC, subscriber_count DESC")
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_my_channel_by_id(channel_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM my_channels WHERE channel_id = ?", (channel_id,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def save_my_channel_videos(channel_id: str, videos: List[Dict]):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("DELETE FROM my_channel_videos WHERE channel_id = ?", (channel_id,))
+    for v in videos:
+        cur.execute("""
+            INSERT INTO my_channel_videos (
+                video_id, channel_id, title, upload_date, duration, url, thumbnail,
+                view_count, like_count, comment_count, tags_json, description, scraped_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            v["video_id"],
+            channel_id,
+            v["title"],
+            v.get("upload_date"),
+            v.get("duration"),
+            v["url"],
+            v.get("thumbnail"),
+            int(v.get("view_count") or 0),
+            int(v.get("like_count") or 0),
+            int(v.get("comment_count") or 0),
+            json.dumps(v.get("tags") or [], ensure_ascii=False),
+            v.get("description") or "",
+            now,
+        ))
+    cur.execute("UPDATE my_channels SET synced_at = ? WHERE channel_id = ?", (now, channel_id))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channel_videos_for_analytics(channel_id: str) -> Tuple[List[Dict], List[Dict]]:
+    """Trả về (rows_for_build_analytics_df, raw_rows_with_engagement)."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT v.*, COALESCE(c.title, 'Kênh của tôi') AS channel_name
+        FROM my_channel_videos v
+        LEFT JOIN my_channels c ON v.channel_id = c.channel_id
+        WHERE v.channel_id = ?
+        ORDER BY v.upload_date DESC
+    """, (channel_id,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+
+    analytics_rows = []
+    for r in rows:
+        r_copy = dict(r)
+        r_copy["tags"] = json.loads(r.get("tags_json") or "[]")
+        r_copy["has_ai_cache"] = 0
+        r_copy["snapshots"] = [{"view_count": r["view_count"], "scraped_at": r["scraped_at"]}]
+        analytics_rows.append(r_copy)
+    return analytics_rows, rows
+
+
+def save_channel_optimization(my_channel_id: str, competitor_scope: str, report_md: str, model_name: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("""
+        INSERT INTO channel_optimizations (cache_key, my_channel_id, competitor_scope, report_md, model_name, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cache_key) DO UPDATE SET
+            report_md = excluded.report_md,
+            model_name = excluded.model_name,
+            created_at = excluded.created_at
+    """, (cache_key, my_channel_id, competitor_scope, report_md, model_name, now))
+    conn.commit()
+    conn.close()
+
+
+def get_cached_channel_optimization(my_channel_id: str, competitor_scope: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("SELECT * FROM channel_optimizations WHERE cache_key = ?", (cache_key,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
 
 
 def get_daily_idea_by_id(idea_id: int) -> Optional[Dict]:
@@ -544,3 +2147,258 @@ def get_recent_video_seo_audits(limit: int = 12) -> List[Dict]:
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
     return rows
+
+
+# ─── App Settings, Google OAuth & My Channel Helpers ─────────────────────────
+
+def set_app_setting(key: str, value: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+    """, (key, value, now))
+    conn.commit()
+    conn.close()
+
+
+def get_app_setting(key: str) -> Optional[str]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
+    row = cur.fetchone()
+    conn.close()
+    return row["value"] if row else None
+
+
+def save_google_auth(
+    google_sub: str,
+    email: str,
+    name: str,
+    picture: str,
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    selected_channel_id: Optional[str] = None,
+):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("SELECT refresh_token, selected_channel_id FROM google_auth WHERE id = 1")
+    existing = cur.fetchone()
+    final_refresh = refresh_token or (existing["refresh_token"] if existing else None)
+    final_selected = selected_channel_id or (existing["selected_channel_id"] if existing else None)
+    cur.execute("""
+        INSERT INTO google_auth (
+            id, google_sub, email, name, picture,
+            access_token, refresh_token, expires_at, selected_channel_id, updated_at
+        )
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            email = excluded.email,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_auth.refresh_token),
+            expires_at = excluded.expires_at,
+            selected_channel_id = COALESCE(excluded.selected_channel_id, google_auth.selected_channel_id),
+            updated_at = excluded.updated_at
+    """, (
+        google_sub, email, name, picture,
+        access_token, final_refresh, expires_at, final_selected, now,
+    ))
+    conn.commit()
+    conn.close()
+
+
+def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        UPDATE google_auth
+        SET access_token = ?,
+            refresh_token = COALESCE(?, refresh_token),
+            expires_at = ?,
+            updated_at = ?
+        WHERE id = 1
+    """, (access_token, refresh_token, expires_at, now))
+    conn.commit()
+    conn.close()
+
+
+def set_selected_my_channel(channel_id: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_auth() -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_auth WHERE id = 1")
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def clear_google_auth():
+    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_auth")
+    conn.commit()
+    conn.close()
+
+
+def save_my_channels(channels: List[Dict], google_email: str = ""):
+    conn = get_connection()
+    cur = conn.cursor()
+    for ch in channels:
+        cur.execute("""
+            INSERT INTO my_channels (
+                channel_id, title, custom_url, description, thumbnail,
+                uploads_playlist_id, subscriber_count, view_count, video_count, google_email, synced_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(channel_id) DO UPDATE SET
+                title = excluded.title,
+                custom_url = excluded.custom_url,
+                description = excluded.description,
+                thumbnail = excluded.thumbnail,
+                uploads_playlist_id = excluded.uploads_playlist_id,
+                subscriber_count = excluded.subscriber_count,
+                view_count = excluded.view_count,
+                video_count = excluded.video_count,
+                google_email = CASE WHEN excluded.google_email != '' THEN excluded.google_email ELSE my_channels.google_email END,
+                synced_at = COALESCE(excluded.synced_at, my_channels.synced_at)
+        """, (
+            ch["channel_id"],
+            ch["title"],
+            ch.get("custom_url", ""),
+            ch.get("description", ""),
+            ch.get("thumbnail", ""),
+            ch.get("uploads_playlist_id", ""),
+            int(ch.get("subscriber_count") or 0),
+            int(ch.get("view_count") or 0),
+            int(ch.get("video_count") or 0),
+            google_email or ch.get("google_email", ""),
+            ch.get("synced_at"),
+        ))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channels(google_email: Optional[str] = None) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    if google_email:
+        cur.execute(
+            "SELECT * FROM my_channels WHERE google_email = ? ORDER BY subscriber_count DESC",
+            (google_email,),
+        )
+    else:
+        cur.execute("SELECT * FROM my_channels ORDER BY synced_at DESC, subscriber_count DESC")
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_my_channel_by_id(channel_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM my_channels WHERE channel_id = ?", (channel_id,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def save_my_channel_videos(channel_id: str, videos: List[Dict]):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("DELETE FROM my_channel_videos WHERE channel_id = ?", (channel_id,))
+    for v in videos:
+        cur.execute("""
+            INSERT INTO my_channel_videos (
+                video_id, channel_id, title, upload_date, duration, url, thumbnail,
+                view_count, like_count, comment_count, tags_json, description, scraped_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            v["video_id"],
+            channel_id,
+            v["title"],
+            v.get("upload_date"),
+            v.get("duration"),
+            v["url"],
+            v.get("thumbnail"),
+            int(v.get("view_count") or 0),
+            int(v.get("like_count") or 0),
+            int(v.get("comment_count") or 0),
+            json.dumps(v.get("tags") or [], ensure_ascii=False),
+            v.get("description") or "",
+            now,
+        ))
+    cur.execute("UPDATE my_channels SET synced_at = ? WHERE channel_id = ?", (now, channel_id))
+    conn.commit()
+    conn.close()
+
+
+def get_my_channel_videos_for_analytics(channel_id: str) -> Tuple[List[Dict], List[Dict]]:
+    """Trả về (rows_for_build_analytics_df, raw_rows_with_engagement)."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT v.*, COALESCE(c.title, 'Kênh của tôi') AS channel_name
+        FROM my_channel_videos v
+        LEFT JOIN my_channels c ON v.channel_id = c.channel_id
+        WHERE v.channel_id = ?
+        ORDER BY v.upload_date DESC
+    """, (channel_id,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+
+    analytics_rows = []
+    for r in rows:
+        r_copy = dict(r)
+        r_copy["tags"] = json.loads(r.get("tags_json") or "[]")
+        r_copy["has_ai_cache"] = 0
+        r_copy["snapshots"] = [{"view_count": r["view_count"], "scraped_at": r["scraped_at"]}]
+        analytics_rows.append(r_copy)
+    return analytics_rows, rows
+
+
+def save_channel_optimization(my_channel_id: str, competitor_scope: str, report_md: str, model_name: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("""
+        INSERT INTO channel_optimizations (cache_key, my_channel_id, competitor_scope, report_md, model_name, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cache_key) DO UPDATE SET
+            report_md = excluded.report_md,
+            model_name = excluded.model_name,
+            created_at = excluded.created_at
+    """, (cache_key, my_channel_id, competitor_scope, report_md, model_name, now))
+    conn.commit()
+    conn.close()
+
+
+def get_cached_channel_optimization(my_channel_id: str, competitor_scope: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cache_key = f"{my_channel_id}::{competitor_scope}"
+    cur.execute("SELECT * FROM channel_optimizations WHERE cache_key = ?", (cache_key,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
