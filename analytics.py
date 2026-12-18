@@ -1,3 +1,4 @@
+import json
 import math
 import re
 from collections import Counter, defaultdict
@@ -850,6 +851,70 @@ def build_my_channel_comparison(
     )
     comp_top = comp_audit.get("top_winners", [])
 
+    # Phân biệt Video mới tải lên (< 7 ngày) vs Video đã tải lên >= 7 ngày view thấp
+    now_dt = datetime.now(timezone.utc)
+    my_outlier_map = {}
+    if not my_df.empty:
+        for _, row in my_df.iterrows():
+            my_outlier_map[str(row["video_id"])] = {
+                "outlier_score": float(row.get("outlier_score") or 0.0),
+                "duration_min": float(row["duration_min"]) if pd.notna(row.get("duration_min")) else None,
+            }
+
+    my_new_uploads: List[Dict] = []
+    my_stale_low_views: List[Dict] = []
+
+    for r in my_raw_videos:
+        vid = str(r.get("video_id") or "")
+        if not vid:
+            continue
+        views_val = int(r.get("view_count") or 0)
+        up_raw = str(r.get("upload_date") or "").strip()
+        age_days = None
+        if up_raw:
+            try:
+                if len(up_raw) == 8 and up_raw.isdigit():
+                    pub_dt = datetime.strptime(up_raw, "%Y%m%d").replace(tzinfo=timezone.utc)
+                else:
+                    pub_dt = datetime.fromisoformat(up_raw.replace("Z", "+00:00"))
+                    if pub_dt.tzinfo is None:
+                        pub_dt = pub_dt.replace(tzinfo=timezone.utc)
+                age_days = max(0, int((now_dt - pub_dt).total_seconds() // 86400))
+            except Exception:
+                age_days = None
+
+        o_info = my_outlier_map.get(vid, {})
+        o_score = o_info.get("outlier_score", 0.0)
+        dur_min = o_info.get("duration_min")
+        tags_list = json.loads(r.get("tags_json") or "[]") if isinstance(r.get("tags_json"), str) else (r.get("tags") or [])
+
+        item_obj = {
+            "video_id": vid,
+            "title": r.get("title") or "Không có tiêu đề",
+            "views": views_val,
+            "likes": int(r.get("like_count") or 0),
+            "comments": int(r.get("comment_count") or 0),
+            "age_days": age_days,
+            "upload_date": up_raw[:10] if up_raw else "",
+            "duration_min": dur_min,
+            "outlier_score": o_score,
+            "thumbnail": r.get("thumbnail") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+            "url": r.get("url") or f"https://www.youtube.com/watch?v={vid}",
+            "tags": tags_list,
+            "description": r.get("description") or "",
+        }
+
+        if age_days is not None and age_days < 7:
+            my_new_uploads.append(item_obj)
+        else:
+            # Đã tải lên >= 7 ngày (hoặc không rõ ngày) và lượt xem dưới mức trung vị kênh (hoặc rất thấp)
+            low_threshold = max(50, int(my_median_views * 0.9))
+            if views_val <= low_threshold or o_score < 0.95:
+                my_stale_low_views.append(item_obj)
+
+    my_new_uploads.sort(key=lambda x: (x["age_days"] if x["age_days"] is not None else 999, x["views"]))
+    my_stale_low_views.sort(key=lambda x: (x["views"], x["outlier_score"]))
+
     return {
         "has_my_videos": not my_df.empty,
         "has_competitors": not comp_df.empty,
@@ -885,6 +950,8 @@ def build_my_channel_comparison(
         "recommendations": recommendations,
         "my_top_winners": my_audit.get("top_winners", []),
         "my_underperformers": my_audit.get("underperformers", []),
+        "my_new_uploads": my_new_uploads[:12],
+        "my_stale_low_views": my_stale_low_views[:15],
         "my_recent_videos": my_recent,
         "comp_top_winners": comp_top,
     }

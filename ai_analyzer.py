@@ -748,3 +748,97 @@ Lưu ý:
         "niche_summary": str(parsed.get("niche_summary") or "").strip(),
         "search_queries": queries,
     }
+
+
+def optimize_single_my_video_full(
+    api_key: str,
+    video: Dict,
+    niche_keywords: List[str],
+    model_name: str = "gemini-3.8-flash",
+) -> Dict:
+    """
+    Tối ưu trọn gói 1 video trên kênh của tôi: Tiêu đề, Mô tả chuẩn SEO,
+    Bộ thẻ Tag ~450 ký tự và Đánh giá + Đề xuất làm lại Ảnh bìa (có dùng Vision nếu tải được ảnh).
+    """
+    client = genai.Client(api_key=api_key)
+
+    title = video.get("title") or ""
+    desc = (video.get("description") or "")[:900]
+    tags = video.get("tags") or []
+    tags_str = ", ".join(tags[:25]) if tags else "(Chưa gắn thẻ tag nào)"
+    views = int(video.get("views") or 0)
+    age_days = video.get("age_days")
+    is_new = age_days is not None and int(age_days) < 7
+
+    status_note = (
+        f"Video MỚI tải lên ({age_days} ngày tuổi, {views:,} views) — đang trong giai đoạn đầu thuật toán thử nghiệm phân phối, cần tối ưu nhanh tín hiệu SEO & CTR để kích nổ đề xuất sớm."
+        if is_new
+        else f"Video ĐÃ tải lên {age_days if age_days is not None else 'nhiều'} ngày nhưng lượt xem còn thấp ({views:,} views) — cần thay áo mới toàn bộ (Repackage: Tiêu đề + Mô tả + Tag + Ảnh bìa) để thuật toán quét lại."
+    )
+    kw_context = ", ".join(niche_keywords[:12]) if niche_keywords else "Chưa có từ khóa đối thủ"
+
+    prompt = f"""
+Bạn là chuyên gia tối ưu SEO YouTube và Thiết kế Ảnh bìa (Thumbnail) tăng tỷ lệ bấm (CTR).
+
+Hãy tối ưu lại toàn bộ video sau trên kênh của tôi:
+- **Tiêu đề hiện tại:** {title}
+- **Trạng thái hiện tại:** {status_note}
+- **Thẻ Tag hiện tại:** {tags_str}
+- **Đoạn mô tả hiện tại:** {desc or '(Trống)'}
+- **Từ khóa đối thủ cùng ngách đang thắng:** {kw_context}
+
+Nếu có ảnh bìa đính kèm, hãy soi trực tiếp ảnh bìa đó để chỉ ra điểm yếu cần sửa.
+Trả về DUY NHẤT một JSON hợp lệ (không bọc markdown code fence) bằng Tiếng Việt theo đúng cấu trúc:
+{{
+  "status_badge": "{'Video mới < 7 ngày' if is_new else 'Video >= 7 ngày view thấp'}",
+  "action_note": "1-2 câu lời khuyên chiến thuật cụ thể cho trạng thái video này",
+  "new_titles": [
+    "Phương án tiêu đề mới CTR cao 1 (45-68 ký tự)",
+    "Phương án tiêu đề mới CTR cao 2 (45-68 ký tự)",
+    "Phương án tiêu đề mới CTR cao 3 (45-68 ký tự)"
+  ],
+  "new_description": "Đoạn mô tả hoàn chỉnh chuẩn SEO (350-550 ký tự): 2 dòng đầu chứa từ khóa chính kích hoạt Tam Giác Vàng + tóm tắt nội dung hấp dẫn + lời kêu gọi đăng ký/bình luận.",
+  "new_tags": [
+    "tag 1", "tag 2", "tag 3", "tag 4", "tag 5", "tag 6", "tag 7", "tag 8",
+    "tag 9", "tag 10", "tag 11", "tag 12", "tag 13", "tag 14", "tag 15", "tag 16"
+  ],
+  "thumbnail_audit": "Nhận xét 2 câu chỉ ra điểm chưa hút mắt của ảnh bìa hiện tại (bố cục, màu sắc, chữ trên ảnh).",
+  "new_thumbnail_concept": "Hướng dẫn thiết kế lại ảnh bìa mới cực hút bấm: bối cảnh, vật thể trung tâm, cặp màu tương phản, và bố cục 1/3.",
+  "new_thumbnail_text": "2-4 chữ cực ngắn đặt lên ảnh bìa mới"
+}}
+"""
+
+    contents = [prompt]
+    thumb_url = (video.get("thumbnail") or "").strip()
+    if thumb_url:
+        try:
+            img_bytes, mime_type = download_image_bytes(thumb_url)
+            contents = [
+                "Ảnh bìa (Thumbnail) hiện tại của video:",
+                types.Part.from_bytes(data=img_bytes, mime_type=mime_type),
+                prompt,
+            ]
+        except Exception:
+            contents = [prompt]
+
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+        ),
+    )
+
+    parsed = json.loads(response.text)
+    return {
+        "video_id": video.get("video_id", ""),
+        "status_badge": str(parsed.get("status_badge") or ("Video mới < 7 ngày" if is_new else "Video >= 7 ngày view thấp")),
+        "action_note": str(parsed.get("action_note") or "").strip(),
+        "new_titles": [str(x).strip() for x in (parsed.get("new_titles") or []) if str(x).strip()][:3],
+        "new_description": str(parsed.get("new_description") or "").strip(),
+        "new_tags": [str(x).strip() for x in (parsed.get("new_tags") or []) if str(x).strip()],
+        "thumbnail_audit": str(parsed.get("thumbnail_audit") or "").strip(),
+        "new_thumbnail_concept": str(parsed.get("new_thumbnail_concept") or "").strip(),
+        "new_thumbnail_text": str(parsed.get("new_thumbnail_text") or "").strip(),
+    }

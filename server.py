@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 import time
@@ -163,6 +164,15 @@ class AiDiscoverCompetitorsRequest(BaseModel):
     my_channel_id: Optional[str] = None
     api_key: str = ""
     model_name: str = "gemini-3.8-flash"
+
+
+class OptimizeSingleMyVideoRequest(BaseModel):
+    video_id: str
+    competitor_channel_id: str = "ALL"
+    my_channel_id: Optional[str] = None
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+    force_refresh: bool = False
 
 
 def _resolve_api_key(provided_key: str) -> str:
@@ -1012,6 +1022,60 @@ def generate_my_channel_ai_optimization(req: OptimizeMyChannelRequest):
         return {"ok": True, "ai_plan": saved, "from_cache": False}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi khi tạo kế hoạch tối ưu AI: {exc}") from exc
+
+
+@app.post("/api/my-channel/optimize-video")
+def optimize_single_my_channel_video(req: OptimizeSingleMyVideoRequest):
+    my_channel, comparison = _build_comparison_for_selected(
+        req.competitor_channel_id,
+        my_channel_id=req.my_channel_id,
+    )
+    pool = (comparison.get("my_new_uploads") or []) + (comparison.get("my_stale_low_views") or []) + (comparison.get("my_recent_videos") or [])
+    target_video = next((v for v in pool if v.get("video_id") == req.video_id), None)
+
+    if not target_video:
+        # Fallback tìm trực tiếp trong raw rows của kênh
+        _, raw_rows = db.get_my_channel_videos_for_analytics(my_channel["channel_id"])
+        raw_match = next((r for r in raw_rows if r.get("video_id") == req.video_id), None)
+        if not raw_match:
+            raise HTTPException(status_code=404, detail="Không tìm thấy video này trên kênh của bạn.")
+        target_video = {
+            "video_id": raw_match["video_id"],
+            "title": raw_match.get("title", ""),
+            "views": int(raw_match.get("view_count") or 0),
+            "age_days": None,
+            "thumbnail": raw_match.get("thumbnail") or "",
+            "tags": json.loads(raw_match.get("tags_json") or "[]") if isinstance(raw_match.get("tags_json"), str) else [],
+            "description": raw_match.get("description") or "",
+        }
+
+    cache_id = f"video::{req.video_id}"
+    if not req.force_refresh:
+        cached = db.get_cached_channel_optimization(cache_id, "single")
+        if cached and cached.get("report_md"):
+            try:
+                return {"ok": True, "optimization": json.loads(cached["report_md"]), "from_cache": True}
+            except Exception:
+                pass
+
+    api_key = _resolve_api_key(req.api_key)
+    niche_kws = [g["keyword"] for g in (comparison.get("missing_opportunities") or [])]
+    try:
+        opt_data = ai_analyzer.optimize_single_my_video_full(
+            api_key=api_key,
+            video=target_video,
+            niche_keywords=niche_kws,
+            model_name=req.model_name,
+        )
+        db.save_channel_optimization(
+            my_channel_id=cache_id,
+            competitor_scope="single",
+            report_md=json.dumps(opt_data, ensure_ascii=False),
+            model_name=req.model_name,
+        )
+        return {"ok": True, "optimization": opt_data, "from_cache": False}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi tối ưu video bằng AI: {exc}") from exc
 
 
 if __name__ == "__main__":

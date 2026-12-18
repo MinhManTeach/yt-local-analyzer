@@ -1458,19 +1458,56 @@
             </div>
           </div>
 
-          <!-- Video Đột Phá vs Video Hụt Hơi của Kênh Bạn -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div class="panel p-4 space-y-3">
-              <h3 class="text-sm font-semibold text-emerald-400">Top Video Đột Phá của Kênh Bạn (Nên nhân bản)</h3>
-              <div id="myTopWinnersList" class="space-y-2"></div>
+          <!-- 1. Phân loại Video Mới Tải Lên (< 7 ngày) vs Video >= 7 Ngày View Thấp + Nút Tối Ưu AI -->
+          <div class="panel p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1f2a40] pb-3">
+              <div>
+                <h3 class="text-base font-semibold text-slate-100">Phân Loại Video Trên Kênh &amp; Tối Ưu Trọn Gói Từng Video Bằng AI</h3>
+                <p class="text-xs text-slate-400 mt-0.5">
+                  Tách bạch video mới đăng chưa kịp có view (&lt; 7 ngày) và video đã đăng ≥ 7 ngày nhưng ít view để bấm nút tối ưu đúng chỗ từ Tiêu đề, Mô tả, Thẻ Tag đến Ảnh bìa.
+                </p>
+              </div>
             </div>
-            <div class="panel p-4 space-y-3">
-              <h3 class="text-sm font-semibold text-amber-400">Video Hụt Hơi của Kênh Bạn (Cần tối ưu lại Tiêu đề/Ảnh bìa)</h3>
-              <div id="myUnderperformersList" class="space-y-2"></div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <!-- Cột trái: Video mới tải lên (< 7 ngày) -->
+              <div class="panel-elevated p-4 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 class="text-sm font-semibold text-blue-400">Video Mới Tải Lên (&lt; 7 ngày)</h4>
+                    <p class="text-[11px] text-slate-400">Mới đăng chưa nhiều view — cần tối ưu sớm để kích đề xuất</p>
+                  </div>
+                  <span id="myNewUploadsCount" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30">0</span>
+                </div>
+                <div id="myNewUploadsList" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
+              </div>
+
+              <!-- Cột phải: Video đã tải lên >= 7 ngày view thấp -->
+              <div class="panel-elevated p-4 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 class="text-sm font-semibold text-amber-400">Video Đã Đăng ≥ 7 Ngày View Thấp</h4>
+                    <p class="text-[11px] text-slate-400">Đã qua tuần đầu nhưng kẹt view — cần thay áo Mô tả, Tag &amp; Ảnh bìa</p>
+                  </div>
+                  <span id="myStaleLowCount" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30">0</span>
+                </div>
+                <div id="myStaleLowList" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
+              </div>
             </div>
+
+            <!-- Khung kết quả Tối ưu AI cho video đang chọn (Mô tả, Tag, Ảnh bìa) -->
+            <div id="mySingleVideoOptBox" class="hidden p-4 rounded-lg bg-[#0b101b] border border-blue-500/35 space-y-4"></div>
+
+            <!-- Top Video Đột Phá của kênh (để đối chiếu giữ phong độ) -->
+            <details class="pt-2 border-t border-[#1f2a40]">
+              <summary class="text-xs font-semibold text-emerald-400 cursor-pointer select-none">
+                Xem Top Video Đột Phá của Kênh Bạn (Đang kéo kênh đi lên — nên nhân bản)
+              </summary>
+              <div id="myTopWinnersList" class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2"></div>
+            </details>
           </div>
 
-          <!-- Cố vấn AI Tối ưu & Kế hoạch 30 ngày -->
+          <!-- 2 (Cuối cùng). Cố vấn AI: Chiến lược Tối ưu & Lộ trình Phát triển Kênh -->
           <div class="panel p-5 space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#1f2a40] pb-3">
               <div>
