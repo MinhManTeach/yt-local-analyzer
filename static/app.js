@@ -1931,9 +1931,112 @@
     await loadOverview();
   }
 
+  function getStoredModelCatalog() {
+    try {
+      const raw = localStorage.getItem("vidiq_local_gemini_models_cache");
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function renderModelCatalogOptions(models, selectedId) {
+    const sel = $("modalModelSelect");
+    if (!sel || !Array.isArray(models) || !models.length) return;
+
+    const freeModels = models.filter((m) => m.tier !== "paid");
+    const paidModels = models.filter((m) => m.tier === "paid");
+
+    const buildOpts = (arr) =>
+      arr.map((m) => `<option value="${esc(m.id)}">${esc(m.name || m.id)}</option>`).join("");
+
+    let html = "";
+    if (freeModels.length) {
+      html += `<optgroup label="Miễn phí & Tiết kiệm (Free Tier / Flash)">${buildOpts(freeModels)}</optgroup>`;
+    }
+    if (paidModels.length) {
+      html += `<optgroup label="Cao cấp & Chuyên sâu (Trả phí / Paid Tier)">${buildOpts(paidModels)}</optgroup>`;
+    }
+    sel.innerHTML = html;
+
+    const badge = $("modalModelCountBadge");
+    if (badge) {
+      badge.textContent = `${models.length} mô hình khả dụng`;
+    }
+
+    if (selectedId && [...sel.options].some((o) => o.value === selectedId)) {
+      sel.value = selectedId;
+      $("modalCustomModelInput").value = "";
+    } else if (selectedId) {
+      $("modalCustomModelInput").value = selectedId;
+    }
+  }
+
+  function setModalModelStatus(msg, type = "info") {
+    const box = $("modalModelStatus");
+    if (!box) return;
+    if (!msg) {
+      box.classList.add("hidden");
+      return;
+    }
+    const styles = {
+      info: "border-blue-500/35 bg-blue-500/10 text-blue-200",
+      success: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
+      error: "border-rose-500/35 bg-rose-500/10 text-rose-200",
+    };
+    box.className = `text-xs px-3 py-2 rounded-md border ${styles[type] || styles.info}`;
+    box.textContent = msg;
+    box.classList.remove("hidden");
+  }
+
+  async function discoverGoogleModelsFromKey() {
+    const btn = $("discoverModelsBtn");
+    const apiKey = $("modalApiKeyInput").value.trim();
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Đang tải...";
+    setModalModelStatus("Đang kết nối Google AI để lấy danh sách tất cả mô hình khả dụng...", "info");
+
+    try {
+      const res = await apiFetch("/api/ai/models/discover", {
+        method: "POST",
+        body: JSON.stringify({ api_key: apiKey }),
+      });
+      const models = res.models || [];
+      localStorage.setItem("vidiq_local_gemini_models_cache", JSON.stringify(models));
+      renderModelCatalogOptions(models, getStoredModel());
+      setModalModelStatus(
+        `Kết nối thành công! Đã nạp ${models.length} mô hình Google (từ Miễn phí đến Trả phí).`,
+        "success"
+      );
+      toast(`Đã nạp ${models.length} mô hình Google Gemini!`, "success");
+    } catch (err) {
+      setModalModelStatus(err.message, "error");
+      toast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+
   function openAiModal() {
     $("modalApiKeyInput").value = getStoredApiKey();
-    $("modalModelSelect").value = getStoredModel();
+    setModalModelStatus("");
+    const currentModel = getStoredModel();
+    const cachedCatalog = getStoredModelCatalog();
+    if (cachedCatalog) {
+      renderModelCatalogOptions(cachedCatalog, currentModel);
+    } else {
+      const sel = $("modalModelSelect");
+      if ([...sel.options].some((o) => o.value === currentModel)) {
+        sel.value = currentModel;
+        $("modalCustomModelInput").value = "";
+      } else {
+        $("modalCustomModelInput").value = currentModel;
+      }
+    }
     $("aiConfigModal").classList.remove("hidden");
     $("modalApiKeyInput").focus();
   }
@@ -1984,12 +2087,18 @@
     $("openAiConfigBtn").addEventListener("click", openAiModal);
     $("closeAiModalBtn").addEventListener("click", closeAiModal);
     $("cancelAiModalBtn").addEventListener("click", closeAiModal);
+    $("discoverModelsBtn").addEventListener("click", discoverGoogleModelsFromKey);
+    $("modalModelSelect").addEventListener("change", () => {
+      $("modalCustomModelInput").value = "";
+    });
     $("saveAiConfigBtn").addEventListener("click", () => {
+      const customModel = $("modalCustomModelInput").value.trim();
+      const chosenModel = customModel || $("modalModelSelect").value || "gemini-3.8-flash";
       localStorage.setItem("vidiq_local_gemini_key", $("modalApiKeyInput").value.trim());
-      localStorage.setItem("vidiq_local_gemini_model", $("modalModelSelect").value);
+      localStorage.setItem("vidiq_local_gemini_model", chosenModel);
       updateApiKeyIndicator();
       closeAiModal();
-      toast("Đã lưu mã khóa kết nối AI trên trình duyệt!", "success");
+      toast(`Đã lưu cấu hình AI (Mô hình: ${chosenModel})!`, "success");
     });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !$("aiConfigModal").classList.contains("hidden")) {

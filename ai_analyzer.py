@@ -8,15 +8,127 @@ from google import genai
 from google.genai import types
 
 
+DEFAULT_MODEL_CATALOG = [
+    {
+        "id": "gemini-3.8-flash",
+        "name": "Gemini 3.8 Flash — Nhanh & Thông minh (Khuyên dùng)",
+        "tier": "free",
+        "tier_label": "Miễn phí / Giá rẻ",
+    },
+    {
+        "id": "gemini-3.5-flash-lite",
+        "name": "Gemini 3.5 Flash-Lite — Siêu nhẹ, tiết kiệm hạn mức",
+        "tier": "free",
+        "tier_label": "Miễn phí / Giá rẻ",
+    },
+    {
+        "id": "gemini-3.6-flash",
+        "name": "Gemini 3.6 Flash — Đa năng ổn định",
+        "tier": "free",
+        "tier_label": "Miễn phí / Giá rẻ",
+    },
+    {
+        "id": "gemini-2.5-flash",
+        "name": "Gemini 2.5 Flash — Cân bằng tốc độ",
+        "tier": "free",
+        "tier_label": "Miễn phí / Giá rẻ",
+    },
+    {
+        "id": "gemini-2.5-flash-lite",
+        "name": "Gemini 2.5 Flash-Lite — Siêu tốc độ",
+        "tier": "free",
+        "tier_label": "Miễn phí / Giá rẻ",
+    },
+    {
+        "id": "gemini-3.1-pro-preview",
+        "name": "Gemini 3.1 Pro — Phân tích chuyên sâu (Trả phí)",
+        "tier": "paid",
+        "tier_label": "Trả phí (Paid Tier)",
+    },
+    {
+        "id": "gemini-2.5-pro",
+        "name": "Gemini 2.5 Pro — Lập luận phức tạp (Trả phí)",
+        "tier": "paid",
+        "tier_label": "Trả phí (Paid Tier)",
+    },
+    {
+        "id": "gemini-4-carbon",
+        "name": "Gemini 4 Carbon — Thế hệ mới hiệu năng cao (Trả phí)",
+        "tier": "paid",
+        "tier_label": "Trả phí (Paid Tier)",
+    },
+    {
+        "id": "gemini-4-neon",
+        "name": "Gemini 4 Neon — Cao cấp nhất (Trả phí)",
+        "tier": "paid",
+        "tier_label": "Trả phí (Paid Tier)",
+    },
+]
+
+
+def _classify_model_tier(model_id: str) -> Tuple[str, str]:
+    mid = model_id.lower()
+    if "pro" in mid or "ultra" in mid or "gemini-4" in mid or "deep" in mid:
+        return "paid", "Trả phí / Cao cấp (Paid Tier)"
+    return "free", "Miễn phí / Giá rẻ (Free Tier)"
+
+
+def list_google_models(api_key: str) -> List[Dict]:
+    """
+    Kết nối trực tiếp Google Gemini API để lấy toàn bộ danh sách model hỗ trợ
+    generateContent (từ Free Tier tới Paid Tier) cho API Key hiện tại.
+    """
+    client = genai.Client(api_key=api_key)
+    discovered: List[Dict] = []
+    seen_ids = set()
+
+    skip_tokens = ("embedding", "aqa", "imagen", "veo", "tts", "live", "native-audio", "robotics")
+
+    for m in client.models.list():
+        raw_name = getattr(m, "name", "") or ""
+        model_id = raw_name.replace("models/", "").strip()
+        if not model_id or model_id in seen_ids:
+            continue
+
+        mid_lower = model_id.lower()
+        if not ("gemini" in mid_lower or "gemma" in mid_lower):
+            continue
+        if any(tok in mid_lower for tok in skip_tokens):
+            continue
+
+        actions = getattr(m, "supported_actions", None) or []
+        if actions and not any("generatecontent" in str(a).lower() for a in actions):
+            continue
+
+        seen_ids.add(model_id)
+        tier, tier_label = _classify_model_tier(model_id)
+        disp = getattr(m, "display_name", None) or model_id
+        in_lim = getattr(m, "input_token_limit", None)
+        out_lim = getattr(m, "output_token_limit", None)
+
+        discovered.append({
+            "id": model_id,
+            "name": f"{disp} ({model_id})" if disp != model_id else model_id,
+            "tier": tier,
+            "tier_label": tier_label,
+            "input_token_limit": in_lim,
+            "output_token_limit": out_lim,
+        })
+
+    # Sắp xếp: Free/Flash lên trước, Paid/Pro xuống nhóm 2, phiên bản mới lên đầu
+    discovered.sort(key=lambda x: (0 if x["tier"] == "free" else 1, x["id"]), reverse=False)
+    return discovered
+
+
 def _generate_with_fallback(
     client: genai.Client,
     model_name: str,
     contents,
     config: Optional[types.GenerateContentConfig] = None,
 ):
-    """Gọi Gemini có tự động retry và fallback sang model nhẹ hơn nếu gặp lỗi 503 quá tải."""
+    """Gọi Gemini có tự động retry và fallback sang model khả dụng nếu gặp lỗi 404/429/503."""
     candidates = [model_name]
-    for fb in ("gemini-3.5-flash-lite", "gemini-2.5-flash"):
+    for fb in ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"):
         if fb not in candidates:
             candidates.append(fb)
 
@@ -31,11 +143,24 @@ def _generate_with_fallback(
             except Exception as exc:
                 last_exc = exc
                 msg = str(exc).upper()
-                is_transient = ("503" in msg or "UNAVAILABLE" in msg or "OVERLOADED" in msg or "429" in msg)
-                if not is_transient:
+                is_auth_err = ("API_KEY_INVALID" in msg or "401" in msg or "PERMISSION_DENIED" in msg)
+                if is_auth_err:
                     raise
-                if attempt == 0:
+                is_retryable = (
+                    "503" in msg
+                    or "UNAVAILABLE" in msg
+                    or "OVERLOADED" in msg
+                    or "429" in msg
+                    or "RESOURCE_EXHAUSTED" in msg
+                    or "404" in msg
+                    or "NOT_FOUND" in msg
+                )
+                if not is_retryable:
+                    raise
+                if attempt == 0 and ("503" in msg or "429" in msg):
                     time.sleep(1.5)
+                else:
+                    break
         # Chuyển sang model fallback tiếp theo
     raise last_exc
 

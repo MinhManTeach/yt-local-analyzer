@@ -1525,20 +1525,49 @@
       <div class="space-y-3">
         <div>
           <label for="modalApiKeyInput" class="block text-xs font-medium text-slate-300 mb-1">Mã khóa kết nối (Gemini API Key)</label>
-          <input id="modalApiKeyInput" type="password" placeholder="AIzaSy..."
-            class="w-full px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100" />
+          <div class="flex gap-2">
+            <input id="modalApiKeyInput" type="password" placeholder="AIzaSy..."
+              class="flex-1 px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100" />
+            <button id="discoverModelsBtn" type="button"
+              class="px-3 py-2 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-cyan-300 shrink-0 transition"
+              title="Kết nối trực tiếp Google AI để kiểm tra Key và tải toàn bộ các mô hình khả dụng">
+              Tải DS Model
+            </button>
+          </div>
           <p class="mt-1 text-[11px] text-slate-400">
-            Mã khóa chỉ lưu riêng trên trình duyệt máy tính của bạn, hoàn toàn bảo mật và không bao giờ đẩy lên mạng. Lấy mã miễn phí tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-blue-400 underline">Google AI Studio</a>.
+            Mã khóa chỉ lưu riêng trên trình duyệt máy tính của bạn, hoàn toàn bảo mật. Lấy mã tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-blue-400 underline">Google AI Studio</a>.
           </p>
         </div>
 
         <div>
-          <label for="modalModelSelect" class="block text-xs font-medium text-slate-300 mb-1">Phiên bản trí tuệ nhân tạo</label>
+          <div class="flex items-center justify-between mb-1">
+            <label for="modalModelSelect" class="block text-xs font-medium text-slate-300">Chọn Mô hình Google (Từ Miễn phí đến Trả phí)</label>
+            <span id="modalModelCountBadge" class="text-[11px] text-slate-400"></span>
+          </div>
           <select id="modalModelSelect" class="w-full px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100">
-            <option value="gemini-3.8-flash">Gemini 3.8 Bản Nhanh & Thông Minh (Khuyên dùng)</option>
-            <option value="gemini-3.5-flash-lite">Gemini 3.5 Bản Siêu Nhẹ (Tiết kiệm hạn mức)</option>
+            <optgroup label="Miễn phí & Tiết kiệm (Free Tier / Flash)">
+              <option value="gemini-3.8-flash">Gemini 3.8 Flash — Nhanh & Thông minh (Khuyên dùng)</option>
+              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite — Siêu nhẹ, tiết kiệm hạn mức</option>
+              <option value="gemini-3.6-flash">Gemini 3.6 Flash — Đa năng ổn định</option>
+              <option value="gemini-2.5-flash">Gemini 2.5 Flash — Cân bằng tốc độ</option>
+              <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite — Siêu tốc độ</option>
+            </optgroup>
+            <optgroup label="Cao cấp & Chuyên sâu (Trả phí / Paid Tier)">
+              <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro — Phân tích chuyên sâu (Trả phí)</option>
+              <option value="gemini-2.5-pro">Gemini 2.5 Pro — Lập luận phức tạp (Trả phí)</option>
+              <option value="gemini-4-carbon">Gemini 4 Carbon — Thế hệ mới hiệu năng cao (Trả phí)</option>
+              <option value="gemini-4-neon">Gemini 4 Neon — Cao cấp nhất (Trả phí)</option>
+            </optgroup>
           </select>
         </div>
+
+        <div>
+          <label for="modalCustomModelInput" class="block text-xs font-medium text-slate-400 mb-1">Hoặc nhập mã mô hình tùy chỉnh (Tùy chọn)</label>
+          <input id="modalCustomModelInput" type="text" placeholder="VD: gemini-3.8-flash, gemini-4-neon..."
+            class="w-full px-3.5 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-200 placeholder-slate-500" />
+        </div>
+
+        <div id="modalModelStatus" class="hidden text-xs px-3 py-2 rounded-md border"></div>
       </div>
 
       <div class="flex justify-end gap-2 pt-2">

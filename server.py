@@ -42,6 +42,10 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # ─── Request Schemas ──────────────────────────────────────────────────────────
 
+class DiscoverModelsRequest(BaseModel):
+    api_key: str = ""
+
+
 class AddChannelRequest(BaseModel):
     channel_input: str
     max_videos: int = 40
@@ -382,6 +386,30 @@ def inspect_keyword(req: KeywordInspectRequest):
 
 
 # ─── Gemini AI Coach & Thumbnail Vision API ───────────────────────────────────
+
+@app.get("/api/ai/models")
+def get_default_ai_models():
+    return {"models": ai_analyzer.DEFAULT_MODEL_CATALOG}
+
+
+@app.post("/api/ai/models/discover")
+def discover_google_ai_models(req: DiscoverModelsRequest):
+    api_key = _resolve_api_key(req.api_key)
+    try:
+        models = ai_analyzer.list_google_models(api_key)
+        if not models:
+            models = ai_analyzer.DEFAULT_MODEL_CATALOG
+        return {
+            "ok": True,
+            "count": len(models),
+            "models": models,
+        }
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Không thể kết nối Google AI với mã khóa này: {exc}",
+        ) from exc
+
 
 @app.get("/api/ai/{video_id}")
 def get_cached_ai(video_id: str):
