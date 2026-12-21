@@ -2107,12 +2107,29 @@
     });
 
     // Bộ lọc Video đột phá
+    const syncClearSearchBtn = () => {
+      const btn = $("clearSearchFilterBtn");
+      if (btn) btn.classList.toggle("hidden", !($("filterSearchInput")?.value || "").trim());
+    };
     $("filterChannelSelect").addEventListener("change", loadOverview);
     $("filterMinOutlier").addEventListener("change", loadOverview);
     $("filterSortSelect").addEventListener("change", loadOverview);
     $("filterSearchInput").addEventListener("input", () => {
+      syncClearSearchBtn();
       clearTimeout(searchDebounce);
       searchDebounce = setTimeout(loadOverview, 260);
+    });
+    $("clearSearchFilterBtn")?.addEventListener("click", () => {
+      $("filterSearchInput").value = "";
+      syncClearSearchBtn();
+      loadOverview();
+    });
+    $("resetOutliersFilterBtn")?.addEventListener("click", () => {
+      $("filterChannelSelect").value = "ALL";
+      $("filterMinOutlier").value = "1";
+      $("filterSearchInput").value = "";
+      syncClearSearchBtn();
+      loadOverview();
     });
 
     $("modeGridBtn").addEventListener("click", () => {
@@ -3528,10 +3545,31 @@
 
   // ─── Khởi động ───────────────────────────────────────────────────────────────
   document.addEventListener("DOMContentLoaded", () => {
+    const cleanAutofilledSearch = () => {
+      const inp = $("filterSearchInput");
+      if (!inp) return false;
+      const val = (inp.value || "").trim();
+      if (val.includes(".apps.googleusercontent.com") || val.startsWith("AIza")) {
+        inp.value = "";
+        $("clearSearchFilterBtn")?.classList.add("hidden");
+        return true;
+      }
+      $("clearSearchFilterBtn")?.classList.toggle("hidden", !val);
+      return false;
+    };
+
     bindEvents();
+    cleanAutofilledSearch();
     refreshIcons();
     loadOverview();
     loadGoogleAuthStatus();
+
+    // Trình duyệt đôi khi tự điền sau DOMContentLoaded vài trăm ms
+    setTimeout(() => {
+      if (cleanAutofilledSearch()) {
+        loadOverview();
+      }
+    }, 500);
 
     const params = new URLSearchParams(window.location.search);
     const targetView = params.get("view");

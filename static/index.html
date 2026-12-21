@@ -186,8 +186,13 @@
         <div class="panel p-3.5 flex flex-col lg:flex-row lg:items-center gap-3">
           <div class="flex-1 relative">
             <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
-            <input id="filterSearchInput" type="search" aria-label="Tìm kiếm tiêu đề video" placeholder="Tìm theo từ khóa trong tiêu đề hoặc tên kênh..."
-              class="w-full pl-9 pr-3 py-2 rounded-md bg-[#0b101b] border border-[#1f2a40] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+            <input id="filterSearchInput" name="video_filter_query" type="search" autocomplete="off" data-lpignore="true"
+              aria-label="Tìm kiếm tiêu đề video" placeholder="Tìm theo từ khóa trong tiêu đề hoặc tên kênh..."
+              class="w-full pl-9 pr-8 py-2 rounded-md bg-[#0b101b] border border-[#1f2a40] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+            <button id="clearSearchFilterBtn" type="button" title="Xóa từ khóa tìm kiếm"
+              class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs px-1">
+              ✕
+            </button>
           </div>
 
           <div class="flex flex-wrap items-center gap-2.5">
@@ -237,9 +242,14 @@
           <p class="mt-1 text-sm text-slate-400 max-w-md mx-auto">
             Hãy bấm thêm một kênh đối thủ (ví dụ: <code class="text-blue-400">@Kurzgesagt</code>, <code class="text-blue-400">@Veritasium</code>, <code class="text-blue-400">@AstrumSpace</code>) hoặc giảm mức lọc Độ đột phá xuống.
           </p>
-          <button id="emptyAddChannelCta" class="mt-4 px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-medium text-white">
-            + Thêm kênh đối thủ đầu tiên
-          </button>
+          <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <button id="resetOutliersFilterBtn" type="button" class="px-4 py-2 rounded-md bg-[#172033] hover:bg-[#22304c] border border-[#283652] text-sm font-medium text-slate-200">
+              Xóa bộ lọc &amp; hiện tất cả
+            </button>
+            <button id="emptyAddChannelCta" class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-medium text-white">
+              + Thêm kênh đối thủ đầu tiên
+            </button>
+          </div>
         </div>
 
         <div id="outliersGridContainer" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"></div>
