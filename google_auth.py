@@ -60,7 +60,7 @@ def build_auth_url(redirect_uri: str, state: str) -> str:
         "response_type": "code",
         "scope": " ".join(SCOPES),
         "access_type": "offline",
-        "prompt": "consent",
+        "prompt": "select_account consent",
         "include_granted_scopes": "true",
         "state": state,
     }
@@ -141,10 +141,16 @@ def compute_expires_at(expires_in: Optional[int]) -> str:
     return (datetime.now(timezone.utc) + timedelta(seconds=max(60, secs))).isoformat()
 
 
-def get_valid_access_token() -> str:
-    auth = db.get_google_auth()
+def get_valid_access_token(google_email: Optional[str] = None) -> str:
+    auth = (
+        db.get_google_account_by_email(google_email)
+        if google_email
+        else db.get_google_auth()
+    )
     if not auth or not auth.get("access_token"):
-        raise RuntimeError("Chưa đăng nhập tài khoản Google.")
+        raise RuntimeError(
+            f"Tài khoản Google {google_email or ''} chưa đăng nhập hoặc đã hết phiên. Hãy thêm lại tài khoản Google."
+        )
 
     expires_at_str = auth.get("expires_at")
     needs_refresh = False
@@ -171,7 +177,12 @@ def get_valid_access_token() -> str:
         raise RuntimeError("Không thể làm mới phiên đăng nhập Google. Vui lòng đăng nhập lại.")
 
     new_exp = compute_expires_at(token_resp.get("expires_in"))
-    db.update_google_tokens(new_access, token_resp.get("refresh_token") or refresh_tok, new_exp)
+    db.update_google_tokens(
+        new_access,
+        token_resp.get("refresh_token") or refresh_tok,
+        new_exp,
+        email=auth.get("email") or google_email,
+    )
     return new_access
 
 

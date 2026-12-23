@@ -165,6 +165,7 @@ class SelectMyChannelRequest(BaseModel):
 
 
 class SyncMyChannelRequest(BaseModel):
+    my_channel_id: Optional[str] = None
     max_videos: int = 50
 
 
@@ -819,26 +820,45 @@ def _get_redirect_uri(request: Request) -> str:
 def get_google_auth_status():
     cfg = google_auth.get_oauth_config()
     auth = db.get_google_auth()
+    accounts = db.get_google_accounts()
+    account_emails = {a["email"] for a in accounts}
     channels = db.get_my_channels()
-    selected_id = auth.get("selected_channel_id") if auth else None
-    if not selected_id and channels:
-        selected_id = channels[0]["channel_id"]
-        if auth:
+    for c in channels:
+        c["has_live_token"] = bool(c.get("google_email") and c["google_email"] in account_emails)
+
+    selected_id = (
+        db.get_app_setting("selected_my_channel_id")
+        or (auth.get("selected_channel_id") if auth else None)
+    )
+    if not selected_id or not any(c["channel_id"] == selected_id for c in channels):
+        selected_id = channels[0]["channel_id"] if channels else None
+        if selected_id:
             db.set_selected_my_channel(selected_id)
 
     selected_channel = next((c for c in channels if c["channel_id"] == selected_id), None)
+    active_email = (
+        selected_channel.get("google_email")
+        if selected_channel and selected_channel.get("google_email") in account_emails
+        else (auth.get("email") if auth else (accounts[0]["email"] if accounts else None))
+    )
+    active_account = next((a for a in accounts if a["email"] == active_email), None)
     cid = cfg["client_id"]
     masked_cid = f"{cid[:12]}...{cid[-14:]}" if len(cid) > 30 else cid
 
     return {
         "has_oauth_config": cfg["configured"],
         "client_id_masked": masked_cid,
-        "signed_in": bool(auth and auth.get("access_token")),
-        "user": {
-            "email": auth.get("email"),
-            "name": auth.get("name"),
-            "picture": auth.get("picture"),
-        } if auth else None,
+        "signed_in": bool(accounts) or bool(auth and auth.get("access_token")),
+        "user": active_account or (
+            {
+                "email": auth.get("email"),
+                "name": auth.get("name"),
+                "picture": auth.get("picture"),
+            }
+            if auth
+            else None
+        ),
+        "accounts": accounts,
         "channels": channels,
         "selected_channel_id": selected_id,
         "selected_channel": selected_channel,
@@ -947,6 +967,12 @@ def google_logout():
     return {"ok": True}
 
 
+@app.delete("/api/auth/google/accounts/{email}")
+def disconnect_google_account(email: str, delete_data: bool = Query(False)):
+    db.remove_google_account(email, delete_channels=delete_data)
+    return {"ok": True}
+
+
 @app.post("/api/my-channel/select")
 def select_my_youtube_channel(req: SelectMyChannelRequest):
     ch = db.get_my_channel_by_id(req.channel_id)
@@ -955,9 +981,10 @@ def select_my_youtube_channel(req: SelectMyChannelRequest):
     db.set_selected_my_channel(req.channel_id)
 
     synced_count = 0
+    owner_email = (ch.get("google_email") or "").strip() or None
     if ch.get("uploads_playlist_id"):
         try:
-            token = google_auth.get_valid_access_token()
+            token = google_auth.get_valid_access_token(google_email=owner_email)
             vids = google_auth.fetch_channel_videos_youtube_api(
                 access_token=token,
                 uploads_playlist_id=ch["uploads_playlist_id"],
@@ -974,18 +1001,25 @@ def select_my_youtube_channel(req: SelectMyChannelRequest):
 @app.post("/api/my-channel/sync")
 def sync_my_youtube_channel(req: SyncMyChannelRequest):
     auth = db.get_google_auth()
-    if not auth or not auth.get("selected_channel_id"):
+    cid = (
+        (req.my_channel_id or "").strip()
+        or db.get_app_setting("selected_my_channel_id")
+        or (auth.get("selected_channel_id") if auth else None)
+    )
+    if not cid:
         raise HTTPException(status_code=400, detail="Vui lòng đăng nhập Google và chọn kênh YouTube trước.")
 
-    cid = auth["selected_channel_id"]
+    ch = db.get_my_channel_by_id(cid)
+    if not ch:
+        raise HTTPException(status_code=404, detail="Không tìm thấy kênh đã chọn.")
+
+    owner_email = (ch.get("google_email") or "").strip() or (auth.get("email") if auth else None)
     try:
-        token = google_auth.get_valid_access_token()
+        token = google_auth.get_valid_access_token(google_email=owner_email)
         fresh_channels = google_auth.fetch_my_youtube_channels(token)
         if fresh_channels:
-            db.save_my_channels(fresh_channels, google_email=auth.get("email", ""))
-        ch = db.get_my_channel_by_id(cid)
-        if not ch:
-            raise HTTPException(status_code=404, detail="Không tìm thấy kênh đã chọn.")
+            db.save_my_channels(fresh_channels, google_email=owner_email or "")
+        ch = db.get_my_channel_by_id(cid) or ch
 
         vids = []
         if ch.get("uploads_playlist_id"):
@@ -1000,6 +1034,45 @@ def sync_my_youtube_channel(req: SyncMyChannelRequest):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi đồng bộ dữ liệu kênh: {exc}") from exc
+
+
+@app.post("/api/my-channel/sync-all")
+def sync_all_connected_channels(req: SyncMyChannelRequest):
+    accounts = db.get_google_accounts()
+    if not accounts:
+        raise HTTPException(status_code=400, detail="Chưa có tài khoản Google nào được kết nối.")
+
+    synced_channels = 0
+    total_videos = 0
+    errors = []
+    max_v = max(10, min(100, int(req.max_videos)))
+
+    for acc in accounts:
+        email = acc["email"]
+        try:
+            token = google_auth.get_valid_access_token(google_email=email)
+            chs = google_auth.fetch_my_youtube_channels(token)
+            if chs:
+                db.save_my_channels(chs, google_email=email)
+            for ch in chs:
+                if ch.get("uploads_playlist_id"):
+                    vids = google_auth.fetch_channel_videos_youtube_api(
+                        access_token=token,
+                        uploads_playlist_id=ch["uploads_playlist_id"],
+                        max_videos=max_v,
+                    )
+                    db.save_my_channel_videos(ch["channel_id"], vids)
+                    synced_channels += 1
+                    total_videos += len(vids)
+        except Exception as exc:
+            errors.append(f"{email}: {exc}")
+
+    return {
+        "ok": True,
+        "synced_channels": synced_channels,
+        "total_videos": total_videos,
+        "errors": errors,
+    }
 
 
 def _build_comparison_for_selected(competitor_channel_id: str = "ALL", my_channel_id: Optional[str] = None):

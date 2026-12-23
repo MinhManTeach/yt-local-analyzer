@@ -164,6 +164,29 @@ def init_db():
         cur.execute("ALTER TABLE my_channels ADD COLUMN google_email TEXT")
 
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS google_accounts (
+            email TEXT PRIMARY KEY,
+            google_sub TEXT,
+            name TEXT,
+            picture TEXT,
+            access_token TEXT,
+            refresh_token TEXT,
+            expires_at TEXT,
+            updated_at TEXT NOT NULL
+        )
+    """)
+
+    # Di trú tài khoản đơn cũ sang bảng google_accounts (nếu chưa có)
+    cur.execute("""
+        INSERT OR IGNORE INTO google_accounts (
+            email, google_sub, name, picture, access_token, refresh_token, expires_at, updated_at
+        )
+        SELECT email, google_sub, name, picture, access_token, refresh_token, expires_at, updated_at
+        FROM google_auth
+        WHERE email IS NOT NULL AND email != ''
+    """)
+
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS my_channel_videos (
             video_id TEXT PRIMARY KEY,
             channel_id TEXT NOT NULL,
@@ -339,22 +362,65 @@ def save_google_auth(
         google_sub, email, name, picture,
         access_token, final_refresh, expires_at, final_selected, now,
     ))
+    cur.execute("""
+        INSERT INTO google_accounts (
+            email, google_sub, name, picture, access_token, refresh_token, expires_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(email) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_accounts.refresh_token),
+            expires_at = excluded.expires_at,
+            updated_at = excluded.updated_at
+    """, (email, google_sub, name, picture, access_token, final_refresh, expires_at, now))
+    if final_selected:
+        cur.execute("""
+            INSERT INTO app_settings (key, value, updated_at)
+            VALUES ('selected_my_channel_id', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """, (final_selected, now))
     conn.commit()
     conn.close()
 
 
-def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+def update_google_tokens(
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    email: Optional[str] = None,
+):
     conn = get_connection()
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
-    cur.execute("""
-        UPDATE google_auth
-        SET access_token = ?,
-            refresh_token = COALESCE(?, refresh_token),
-            expires_at = ?,
-            updated_at = ?
-        WHERE id = 1
-    """, (access_token, refresh_token, expires_at, now))
+    if email:
+        cur.execute("""
+            UPDATE google_accounts
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1 AND email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+    else:
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1
+        """, (access_token, refresh_token, expires_at, now))
     conn.commit()
     conn.close()
 
@@ -364,6 +430,46 @@ def set_selected_my_channel(channel_id: str):
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
     cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('selected_my_channel_id', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    """, (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_accounts() -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT a.email, a.google_sub, a.name, a.picture, a.updated_at,
+               (SELECT COUNT(*) FROM my_channels c WHERE c.google_email = a.email) AS channel_count
+        FROM google_accounts a
+        ORDER BY a.updated_at DESC
+    """)
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_google_account_by_email(email: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_accounts WHERE email = ?", (email,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def remove_google_account(email: str, delete_channels: bool = False):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_accounts WHERE email = ?", (email,))
+    cur.execute("DELETE FROM google_auth WHERE email = ?", (email,))
+    if delete_channels:
+        cur.execute("DELETE FROM my_channel_videos WHERE channel_id IN (SELECT channel_id FROM my_channels WHERE google_email = ?)", (email,))
+        cur.execute("DELETE FROM my_channels WHERE google_email = ?", (email,))
     conn.commit()
     conn.close()
 
@@ -378,10 +484,11 @@ def get_google_auth() -> Optional[Dict]:
 
 
 def clear_google_auth():
-    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    """Đăng xuất toàn bộ phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("DELETE FROM google_auth")
+    cur.execute("DELETE FROM google_accounts")
     conn.commit()
     conn.close()
 
@@ -658,22 +765,65 @@ def save_google_auth(
         google_sub, email, name, picture,
         access_token, final_refresh, expires_at, final_selected, now,
     ))
+    cur.execute("""
+        INSERT INTO google_accounts (
+            email, google_sub, name, picture, access_token, refresh_token, expires_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(email) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_accounts.refresh_token),
+            expires_at = excluded.expires_at,
+            updated_at = excluded.updated_at
+    """, (email, google_sub, name, picture, access_token, final_refresh, expires_at, now))
+    if final_selected:
+        cur.execute("""
+            INSERT INTO app_settings (key, value, updated_at)
+            VALUES ('selected_my_channel_id', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """, (final_selected, now))
     conn.commit()
     conn.close()
 
 
-def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+def update_google_tokens(
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    email: Optional[str] = None,
+):
     conn = get_connection()
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
-    cur.execute("""
-        UPDATE google_auth
-        SET access_token = ?,
-            refresh_token = COALESCE(?, refresh_token),
-            expires_at = ?,
-            updated_at = ?
-        WHERE id = 1
-    """, (access_token, refresh_token, expires_at, now))
+    if email:
+        cur.execute("""
+            UPDATE google_accounts
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1 AND email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+    else:
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1
+        """, (access_token, refresh_token, expires_at, now))
     conn.commit()
     conn.close()
 
@@ -683,6 +833,46 @@ def set_selected_my_channel(channel_id: str):
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
     cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('selected_my_channel_id', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    """, (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_accounts() -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT a.email, a.google_sub, a.name, a.picture, a.updated_at,
+               (SELECT COUNT(*) FROM my_channels c WHERE c.google_email = a.email) AS channel_count
+        FROM google_accounts a
+        ORDER BY a.updated_at DESC
+    """)
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_google_account_by_email(email: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_accounts WHERE email = ?", (email,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def remove_google_account(email: str, delete_channels: bool = False):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_accounts WHERE email = ?", (email,))
+    cur.execute("DELETE FROM google_auth WHERE email = ?", (email,))
+    if delete_channels:
+        cur.execute("DELETE FROM my_channel_videos WHERE channel_id IN (SELECT channel_id FROM my_channels WHERE google_email = ?)", (email,))
+        cur.execute("DELETE FROM my_channels WHERE google_email = ?", (email,))
     conn.commit()
     conn.close()
 
@@ -697,10 +887,11 @@ def get_google_auth() -> Optional[Dict]:
 
 
 def clear_google_auth():
-    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    """Đăng xuất toàn bộ phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("DELETE FROM google_auth")
+    cur.execute("DELETE FROM google_accounts")
     conn.commit()
     conn.close()
 
@@ -991,22 +1182,65 @@ def save_google_auth(
         google_sub, email, name, picture,
         access_token, final_refresh, expires_at, final_selected, now,
     ))
+    cur.execute("""
+        INSERT INTO google_accounts (
+            email, google_sub, name, picture, access_token, refresh_token, expires_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(email) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_accounts.refresh_token),
+            expires_at = excluded.expires_at,
+            updated_at = excluded.updated_at
+    """, (email, google_sub, name, picture, access_token, final_refresh, expires_at, now))
+    if final_selected:
+        cur.execute("""
+            INSERT INTO app_settings (key, value, updated_at)
+            VALUES ('selected_my_channel_id', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """, (final_selected, now))
     conn.commit()
     conn.close()
 
 
-def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+def update_google_tokens(
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    email: Optional[str] = None,
+):
     conn = get_connection()
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
-    cur.execute("""
-        UPDATE google_auth
-        SET access_token = ?,
-            refresh_token = COALESCE(?, refresh_token),
-            expires_at = ?,
-            updated_at = ?
-        WHERE id = 1
-    """, (access_token, refresh_token, expires_at, now))
+    if email:
+        cur.execute("""
+            UPDATE google_accounts
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1 AND email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+    else:
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1
+        """, (access_token, refresh_token, expires_at, now))
     conn.commit()
     conn.close()
 
@@ -1016,6 +1250,46 @@ def set_selected_my_channel(channel_id: str):
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
     cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('selected_my_channel_id', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    """, (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_accounts() -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT a.email, a.google_sub, a.name, a.picture, a.updated_at,
+               (SELECT COUNT(*) FROM my_channels c WHERE c.google_email = a.email) AS channel_count
+        FROM google_accounts a
+        ORDER BY a.updated_at DESC
+    """)
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_google_account_by_email(email: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_accounts WHERE email = ?", (email,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def remove_google_account(email: str, delete_channels: bool = False):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_accounts WHERE email = ?", (email,))
+    cur.execute("DELETE FROM google_auth WHERE email = ?", (email,))
+    if delete_channels:
+        cur.execute("DELETE FROM my_channel_videos WHERE channel_id IN (SELECT channel_id FROM my_channels WHERE google_email = ?)", (email,))
+        cur.execute("DELETE FROM my_channels WHERE google_email = ?", (email,))
     conn.commit()
     conn.close()
 
@@ -1030,10 +1304,11 @@ def get_google_auth() -> Optional[Dict]:
 
 
 def clear_google_auth():
-    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    """Đăng xuất toàn bộ phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("DELETE FROM google_auth")
+    cur.execute("DELETE FROM google_accounts")
     conn.commit()
     conn.close()
 
@@ -1308,22 +1583,65 @@ def save_google_auth(
         google_sub, email, name, picture,
         access_token, final_refresh, expires_at, final_selected, now,
     ))
+    cur.execute("""
+        INSERT INTO google_accounts (
+            email, google_sub, name, picture, access_token, refresh_token, expires_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(email) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_accounts.refresh_token),
+            expires_at = excluded.expires_at,
+            updated_at = excluded.updated_at
+    """, (email, google_sub, name, picture, access_token, final_refresh, expires_at, now))
+    if final_selected:
+        cur.execute("""
+            INSERT INTO app_settings (key, value, updated_at)
+            VALUES ('selected_my_channel_id', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """, (final_selected, now))
     conn.commit()
     conn.close()
 
 
-def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+def update_google_tokens(
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    email: Optional[str] = None,
+):
     conn = get_connection()
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
-    cur.execute("""
-        UPDATE google_auth
-        SET access_token = ?,
-            refresh_token = COALESCE(?, refresh_token),
-            expires_at = ?,
-            updated_at = ?
-        WHERE id = 1
-    """, (access_token, refresh_token, expires_at, now))
+    if email:
+        cur.execute("""
+            UPDATE google_accounts
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1 AND email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+    else:
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1
+        """, (access_token, refresh_token, expires_at, now))
     conn.commit()
     conn.close()
 
@@ -1333,6 +1651,46 @@ def set_selected_my_channel(channel_id: str):
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
     cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('selected_my_channel_id', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    """, (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_accounts() -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT a.email, a.google_sub, a.name, a.picture, a.updated_at,
+               (SELECT COUNT(*) FROM my_channels c WHERE c.google_email = a.email) AS channel_count
+        FROM google_accounts a
+        ORDER BY a.updated_at DESC
+    """)
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_google_account_by_email(email: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_accounts WHERE email = ?", (email,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def remove_google_account(email: str, delete_channels: bool = False):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_accounts WHERE email = ?", (email,))
+    cur.execute("DELETE FROM google_auth WHERE email = ?", (email,))
+    if delete_channels:
+        cur.execute("DELETE FROM my_channel_videos WHERE channel_id IN (SELECT channel_id FROM my_channels WHERE google_email = ?)", (email,))
+        cur.execute("DELETE FROM my_channels WHERE google_email = ?", (email,))
     conn.commit()
     conn.close()
 
@@ -1347,10 +1705,11 @@ def get_google_auth() -> Optional[Dict]:
 
 
 def clear_google_auth():
-    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    """Đăng xuất toàn bộ phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("DELETE FROM google_auth")
+    cur.execute("DELETE FROM google_accounts")
     conn.commit()
     conn.close()
 
@@ -1599,22 +1958,65 @@ def save_google_auth(
         google_sub, email, name, picture,
         access_token, final_refresh, expires_at, final_selected, now,
     ))
+    cur.execute("""
+        INSERT INTO google_accounts (
+            email, google_sub, name, picture, access_token, refresh_token, expires_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(email) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_accounts.refresh_token),
+            expires_at = excluded.expires_at,
+            updated_at = excluded.updated_at
+    """, (email, google_sub, name, picture, access_token, final_refresh, expires_at, now))
+    if final_selected:
+        cur.execute("""
+            INSERT INTO app_settings (key, value, updated_at)
+            VALUES ('selected_my_channel_id', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """, (final_selected, now))
     conn.commit()
     conn.close()
 
 
-def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+def update_google_tokens(
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    email: Optional[str] = None,
+):
     conn = get_connection()
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
-    cur.execute("""
-        UPDATE google_auth
-        SET access_token = ?,
-            refresh_token = COALESCE(?, refresh_token),
-            expires_at = ?,
-            updated_at = ?
-        WHERE id = 1
-    """, (access_token, refresh_token, expires_at, now))
+    if email:
+        cur.execute("""
+            UPDATE google_accounts
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1 AND email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+    else:
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1
+        """, (access_token, refresh_token, expires_at, now))
     conn.commit()
     conn.close()
 
@@ -1624,6 +2026,46 @@ def set_selected_my_channel(channel_id: str):
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
     cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('selected_my_channel_id', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    """, (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_accounts() -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT a.email, a.google_sub, a.name, a.picture, a.updated_at,
+               (SELECT COUNT(*) FROM my_channels c WHERE c.google_email = a.email) AS channel_count
+        FROM google_accounts a
+        ORDER BY a.updated_at DESC
+    """)
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_google_account_by_email(email: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_accounts WHERE email = ?", (email,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def remove_google_account(email: str, delete_channels: bool = False):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_accounts WHERE email = ?", (email,))
+    cur.execute("DELETE FROM google_auth WHERE email = ?", (email,))
+    if delete_channels:
+        cur.execute("DELETE FROM my_channel_videos WHERE channel_id IN (SELECT channel_id FROM my_channels WHERE google_email = ?)", (email,))
+        cur.execute("DELETE FROM my_channels WHERE google_email = ?", (email,))
     conn.commit()
     conn.close()
 
@@ -1638,10 +2080,11 @@ def get_google_auth() -> Optional[Dict]:
 
 
 def clear_google_auth():
-    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    """Đăng xuất toàn bộ phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("DELETE FROM google_auth")
+    cur.execute("DELETE FROM google_accounts")
     conn.commit()
     conn.close()
 
@@ -1869,22 +2312,65 @@ def save_google_auth(
         google_sub, email, name, picture,
         access_token, final_refresh, expires_at, final_selected, now,
     ))
+    cur.execute("""
+        INSERT INTO google_accounts (
+            email, google_sub, name, picture, access_token, refresh_token, expires_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(email) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_accounts.refresh_token),
+            expires_at = excluded.expires_at,
+            updated_at = excluded.updated_at
+    """, (email, google_sub, name, picture, access_token, final_refresh, expires_at, now))
+    if final_selected:
+        cur.execute("""
+            INSERT INTO app_settings (key, value, updated_at)
+            VALUES ('selected_my_channel_id', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """, (final_selected, now))
     conn.commit()
     conn.close()
 
 
-def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+def update_google_tokens(
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    email: Optional[str] = None,
+):
     conn = get_connection()
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
-    cur.execute("""
-        UPDATE google_auth
-        SET access_token = ?,
-            refresh_token = COALESCE(?, refresh_token),
-            expires_at = ?,
-            updated_at = ?
-        WHERE id = 1
-    """, (access_token, refresh_token, expires_at, now))
+    if email:
+        cur.execute("""
+            UPDATE google_accounts
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1 AND email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+    else:
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1
+        """, (access_token, refresh_token, expires_at, now))
     conn.commit()
     conn.close()
 
@@ -1894,6 +2380,46 @@ def set_selected_my_channel(channel_id: str):
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
     cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('selected_my_channel_id', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    """, (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_accounts() -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT a.email, a.google_sub, a.name, a.picture, a.updated_at,
+               (SELECT COUNT(*) FROM my_channels c WHERE c.google_email = a.email) AS channel_count
+        FROM google_accounts a
+        ORDER BY a.updated_at DESC
+    """)
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_google_account_by_email(email: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_accounts WHERE email = ?", (email,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def remove_google_account(email: str, delete_channels: bool = False):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_accounts WHERE email = ?", (email,))
+    cur.execute("DELETE FROM google_auth WHERE email = ?", (email,))
+    if delete_channels:
+        cur.execute("DELETE FROM my_channel_videos WHERE channel_id IN (SELECT channel_id FROM my_channels WHERE google_email = ?)", (email,))
+        cur.execute("DELETE FROM my_channels WHERE google_email = ?", (email,))
     conn.commit()
     conn.close()
 
@@ -1908,10 +2434,11 @@ def get_google_auth() -> Optional[Dict]:
 
 
 def clear_google_auth():
-    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    """Đăng xuất toàn bộ phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("DELETE FROM google_auth")
+    cur.execute("DELETE FROM google_accounts")
     conn.commit()
     conn.close()
 
@@ -2234,22 +2761,65 @@ def save_google_auth(
         google_sub, email, name, picture,
         access_token, final_refresh, expires_at, final_selected, now,
     ))
+    cur.execute("""
+        INSERT INTO google_accounts (
+            email, google_sub, name, picture, access_token, refresh_token, expires_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(email) DO UPDATE SET
+            google_sub = excluded.google_sub,
+            name = excluded.name,
+            picture = excluded.picture,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, google_accounts.refresh_token),
+            expires_at = excluded.expires_at,
+            updated_at = excluded.updated_at
+    """, (email, google_sub, name, picture, access_token, final_refresh, expires_at, now))
+    if final_selected:
+        cur.execute("""
+            INSERT INTO app_settings (key, value, updated_at)
+            VALUES ('selected_my_channel_id', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """, (final_selected, now))
     conn.commit()
     conn.close()
 
 
-def update_google_tokens(access_token: str, refresh_token: Optional[str], expires_at: str):
+def update_google_tokens(
+    access_token: str,
+    refresh_token: Optional[str],
+    expires_at: str,
+    email: Optional[str] = None,
+):
     conn = get_connection()
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
-    cur.execute("""
-        UPDATE google_auth
-        SET access_token = ?,
-            refresh_token = COALESCE(?, refresh_token),
-            expires_at = ?,
-            updated_at = ?
-        WHERE id = 1
-    """, (access_token, refresh_token, expires_at, now))
+    if email:
+        cur.execute("""
+            UPDATE google_accounts
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1 AND email = ?
+        """, (access_token, refresh_token, expires_at, now, email))
+    else:
+        cur.execute("""
+            UPDATE google_auth
+            SET access_token = ?,
+                refresh_token = COALESCE(?, refresh_token),
+                expires_at = ?,
+                updated_at = ?
+            WHERE id = 1
+        """, (access_token, refresh_token, expires_at, now))
     conn.commit()
     conn.close()
 
@@ -2259,6 +2829,46 @@ def set_selected_my_channel(channel_id: str):
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
     cur.execute("UPDATE google_auth SET selected_channel_id = ?, updated_at = ? WHERE id = 1", (channel_id, now))
+    cur.execute("""
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('selected_my_channel_id', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    """, (channel_id, now))
+    conn.commit()
+    conn.close()
+
+
+def get_google_accounts() -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT a.email, a.google_sub, a.name, a.picture, a.updated_at,
+               (SELECT COUNT(*) FROM my_channels c WHERE c.google_email = a.email) AS channel_count
+        FROM google_accounts a
+        ORDER BY a.updated_at DESC
+    """)
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_google_account_by_email(email: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM google_accounts WHERE email = ?", (email,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def remove_google_account(email: str, delete_channels: bool = False):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM google_accounts WHERE email = ?", (email,))
+    cur.execute("DELETE FROM google_auth WHERE email = ?", (email,))
+    if delete_channels:
+        cur.execute("DELETE FROM my_channel_videos WHERE channel_id IN (SELECT channel_id FROM my_channels WHERE google_email = ?)", (email,))
+        cur.execute("DELETE FROM my_channels WHERE google_email = ?", (email,))
     conn.commit()
     conn.close()
 
@@ -2273,10 +2883,11 @@ def get_google_auth() -> Optional[Dict]:
 
 
 def clear_google_auth():
-    """Đăng xuất phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
+    """Đăng xuất toàn bộ phiên Google hiện tại nhưng GIỮ NGUYÊN dữ liệu kênh, video và báo cáo AI đã lưu."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("DELETE FROM google_auth")
+    cur.execute("DELETE FROM google_accounts")
     conn.commit()
     conn.close()
 

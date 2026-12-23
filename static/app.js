@@ -2676,26 +2676,76 @@
     }
 
     const channels = auth.channels || [];
+    const accounts = auth.accounts || [];
+    const signInLbl = $("googleSignInBtnLabel");
+    if (signInLbl) {
+      signInLbl.textContent = accounts.length ? "+ Thêm tài khoản Google" : "Đăng nhập bằng Google";
+    }
+    signInBtn.classList.remove("hidden");
+
     if (auth.signed_in) {
-      signInBtn.classList.add("hidden");
       signOutBtn.classList.remove("hidden");
       signedInBox.classList.remove("hidden");
       $("syncMyChannelBtn")?.classList.remove("hidden");
+      if (channels.length > 1 && accounts.length > 0) {
+        $("syncAllChannelsBtn")?.classList.remove("hidden");
+      } else {
+        $("syncAllChannelsBtn")?.classList.add("hidden");
+      }
 
       $("googleUserName").textContent = auth.user?.name || "Tài khoản Google";
       $("googleUserEmail").textContent = auth.user?.email || "";
       $("googleUserAvatar").src = auth.user?.picture || "";
     } else {
-      signInBtn.classList.remove("hidden");
       signOutBtn.classList.add("hidden");
       $("syncMyChannelBtn")?.classList.add("hidden");
+      $("syncAllChannelsBtn")?.classList.add("hidden");
       if (channels.length) {
         signedInBox.classList.remove("hidden");
         $("googleUserName").textContent = "Chưa đăng nhập Google (Đang xem dữ liệu đã lưu)";
-        $("googleUserEmail").textContent = "Đăng nhập Google mới để đồng bộ thêm kênh khác";
+        $("googleUserEmail").textContent = "Bấm 'Đăng nhập bằng Google' để kết nối lại tài khoản";
         $("googleUserAvatar").src = "";
       } else {
         signedInBox.classList.add("hidden");
+      }
+    }
+
+    const accContainer = $("googleAccountsContainer");
+    const accStrip = $("googleAccountsStrip");
+    if (accContainer && accStrip) {
+      if (accounts.length) {
+        accContainer.classList.remove("hidden");
+        $("googleAccountsCount").textContent = String(accounts.length);
+        accStrip.innerHTML = accounts
+          .map(
+            (a) => `
+          <div class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs">
+            <img src="${esc(a.picture || "")}" alt="" referrerpolicy="no-referrer"
+              onerror="this.style.display='none'"
+              class="w-5 h-5 rounded-full object-cover bg-[var(--bg-elevated)]" />
+            <span class="font-medium text-slate-200">${esc(a.email)}</span>
+            <span class="text-[11px] text-slate-400 font-mono">(${a.channel_count || 0} kênh)</span>
+            <button type="button" class="disconnect-g-acc-btn ml-1 text-slate-400 hover:text-rose-400 transition" title="Ngắt kết nối tài khoản này (giữ lại dữ liệu kênh)" data-email="${esc(a.email)}">×</button>
+          </div>`
+          )
+          .join("");
+
+        accStrip.querySelectorAll(".disconnect-g-acc-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const em = btn.dataset.email;
+            if (!em) return;
+            try {
+              await apiFetch(`/api/auth/google/accounts/${encodeURIComponent(em)}`, { method: "DELETE" });
+              toast(`Đã gỡ kết nối ${em} (dữ liệu kênh vẫn được giữ lại).`, "info");
+              await loadMyChannelView();
+            } catch (err) {
+              toast(err.message, "error");
+            }
+          });
+        });
+      } else {
+        accContainer.classList.add("hidden");
+        accStrip.innerHTML = "";
       }
     }
 
@@ -3715,9 +3765,7 @@
       state.activeMyChannelId = cid;
       const auth = state.googleAuth;
       const picked = (auth?.channels || []).find((c) => c.channel_id === cid);
-      const canLiveSync = Boolean(
-        auth?.signed_in && picked && (!picked.google_email || picked.google_email === auth.user?.email)
-      );
+      const canLiveSync = Boolean(picked?.has_live_token);
 
       if (!canLiveSync) {
         renderMyChannelAuthSection();
@@ -3747,9 +3795,30 @@
       try {
         const res = await apiFetch("/api/my-channel/sync", {
           method: "POST",
-          body: JSON.stringify({ max_videos: 50 }),
+          body: JSON.stringify({ my_channel_id: state.activeMyChannelId || null, max_videos: 50 }),
         });
         toast(`Đã đồng bộ ${res.videos_synced} video mới nhất từ YouTube!`, "success");
+        await loadMyChannelView();
+      } catch (err) {
+        toast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+        refreshIcons();
+      }
+    });
+
+    $("syncAllChannelsBtn")?.addEventListener("click", async () => {
+      const btn = $("syncAllChannelsBtn");
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="animate-pulse">Đang đồng bộ tất cả...</span>`;
+      try {
+        const res = await apiFetch("/api/my-channel/sync-all", {
+          method: "POST",
+          body: JSON.stringify({ max_videos: 50 }),
+        });
+        toast(`Đã đồng bộ ${res.synced_channels} kênh (${res.total_videos} video)!`, "success");
         await loadMyChannelView();
       } catch (err) {
         toast(err.message, "error");
