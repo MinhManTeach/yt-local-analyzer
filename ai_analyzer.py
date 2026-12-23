@@ -750,7 +750,43 @@ Lưu ý:
     }
 
 
-def optimize_single_my_video_full(
+    contents = [prompt]
+    thumb_url = (video.get("thumbnail") or "").strip()
+    if thumb_url:
+        try:
+            img_bytes, mime_type = download_image_bytes(thumb_url)
+            contents = [
+                "Ảnh bìa (Thumbnail) hiện tại của video:",
+                types.Part.from_bytes(data=img_bytes, mime_type=mime_type),
+                prompt,
+            ]
+        except Exception:
+            contents = [prompt]
+
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+        ),
+    )
+
+    parsed = json.loads(response.text)
+    return {
+        "video_id": video.get("video_id", ""),
+        "status_badge": str(parsed.get("status_badge") or ("Video mới < 7 ngày" if is_new else "Video >= 7 ngày view thấp")),
+        "action_note": str(parsed.get("action_note") or "").strip(),
+        "new_titles": [str(x).strip() for x in (parsed.get("new_titles") or []) if str(x).strip()][:3],
+        "new_description": str(parsed.get("new_description") or "").strip(),
+        "new_tags": [str(x).strip() for x in (parsed.get("new_tags") or []) if str(x).strip()],
+        "thumbnail_audit": str(parsed.get("thumbnail_audit") or "").strip(),
+        "new_thumbnail_concept": str(parsed.get("new_thumbnail_concept") or "").strip(),
+        "new_thumbnail_text": str(parsed.get("new_thumbnail_text") or "").strip(),
+    }
+
+
+def diagnose_my_video(
     api_key: str,
     video: Dict,
     niche_keywords: List[str],
@@ -829,7 +865,6 @@ Trả về DUY NHẤT một JSON hợp lệ (không bọc markdown code fence) b
             response_mime_type="application/json",
         ),
     )
-
     parsed = json.loads(response.text)
     return {
         "video_id": video.get("video_id", ""),
@@ -842,3 +877,93 @@ Trả về DUY NHẤT một JSON hợp lệ (không bọc markdown code fence) b
         "new_thumbnail_concept": str(parsed.get("new_thumbnail_concept") or "").strip(),
         "new_thumbnail_text": str(parsed.get("new_thumbnail_text") or "").strip(),
     }
+
+
+def diagnose_my_video(
+    api_key: str,
+    channel_title: str,
+    video: Dict,
+    status_info: Dict,
+    competitor_titles: List[str],
+    model_name: str = "gemini-3.8-flash",
+) -> Dict:
+    """
+    Phân tích tiêu đề + thumbnail (Gemini Vision) + tag của MỘT video thuộc kênh người dùng
+    và đề xuất đúng 3 phương án sửa (tiêu đề + ảnh bìa + tags).
+    """
+    client = genai.Client(api_key=api_key)
+
+    parts: list = []
+    has_image = False
+    thumb_url = video.get("thumbnail") or ""
+    if thumb_url:
+        try:
+            img_bytes, mime = download_image_bytes(thumb_url)
+            parts.append("Ảnh bìa (thumbnail) hiện tại của video:")
+            parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime))
+            has_image = True
+        except Exception:
+            has_image = False
+
+    comp_txt = "\n".join(f"- {t}" for t in competitor_titles[:8]) or "- (chưa có dữ liệu đối thủ)"
+    tags_txt = ", ".join(video.get("tags") or []) or "(video chưa gắn tag nào)"
+    desc = (video.get("description") or "")[:500]
+
+    prompt = f"""
+Bạn là chuyên gia tối ưu đóng gói video YouTube (tiêu đề, thumbnail, tag, từ khóa).
+
+## VIDEO CẦN CHẨN ĐOÁN (kênh: {channel_title})
+- Tiêu đề hiện tại: {video.get('title')}
+- Lượt xem: {status_info.get('views', 0):,} | Tuổi video: {status_info.get('age_days', '?')} ngày | Định dạng: {'Shorts' if status_info.get('format') == 'short' else 'Video dài'}
+- So với trung vị kênh cùng định dạng: {status_info.get('ratio', 0)}x (trung vị ~{status_info.get('baseline_views', 0):,} views)
+- Trạng thái hệ thống đánh giá: {status_info.get('status_label')} — {status_info.get('status_reason')}
+- Tags hiện tại: {tags_txt}
+- Mô tả (đoạn đầu): {desc or '(trống)'}
+- {'Đã đính kèm ảnh bìa ở trên, hãy nhận xét dựa trên ảnh thật.' if has_image else 'Không tải được ảnh bìa, chỉ nhận xét phần tiêu đề/tag.'}
+
+## TIÊU ĐỀ VIDEO ĐỘT PHÁ CỦA ĐỐI THỦ CÙNG NGÁCH (để tham chiếu công thức thắng)
+{comp_txt}
+
+Nếu video còn mới (trạng thái "Vừa đăng"/"Đang theo dõi"), hãy nói rõ chưa nên kết luận vội và chỉ đề xuất cải thiện nhẹ.
+
+Trả về DUY NHẤT JSON hợp lệ (tiếng Việt) theo mẫu:
+{{
+  "verdict": "Kết luận 1-2 câu: vấn đề lớn nhất của video này là gì (tiêu đề, thumbnail, hay chủ đề).",
+  "main_problem": "title | thumbnail | tags | topic | too_early",
+  "title_analysis": {{
+    "score": 0,
+    "strengths": ["điểm tốt của tiêu đề"],
+    "problems": ["điểm yếu cụ thể của tiêu đề"]
+  }},
+  "thumbnail_analysis": {{
+    "score": 0,
+    "strengths": ["điểm tốt của ảnh bìa"],
+    "problems": ["điểm yếu cụ thể: bố cục, màu, chữ, biểu cảm, độ tương phản..."]
+  }},
+  "tags_keywords_notes": "Nhận xét tag/từ khóa hiện tại và thiếu gì.",
+  "options": [
+    {{
+      "label": "Phương án 1 — tên góc tiếp cận (VD: Tò mò / Con số / Nghịch lý)",
+      "title": "Tiêu đề mới",
+      "thumbnail_concept": "Mô tả ảnh bìa mới chi tiết: bối cảnh, vật thể/nhân vật, màu chủ đạo, bố cục",
+      "thumbnail_text": "2-4 chữ đặt lên ảnh",
+      "tags": ["tag1", "tag2", "tag3", "tag4", "tag5", "tag6", "tag7", "tag8"],
+      "why": "Vì sao phương án này sẽ tốt hơn bản hiện tại"
+    }}
+  ]
+}}
+"options" PHẢI có đúng 3 phương án khác nhau rõ rệt về góc tiếp cận. "score" là số nguyên 0-100.
+"""
+    parts.append(prompt)
+
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
+        contents=parts,
+        config=types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    parsed = json.loads(response.text)
+    options = parsed.get("options") if isinstance(parsed.get("options"), list) else []
+    parsed["options"] = options[:3]
+    parsed["has_image_analysis"] = has_image
+    return parsed

@@ -31,6 +31,8 @@
       auditPattern: null,
       myCompDuration: null,
       myCompPattern: null,
+      myCadence: null,
+      myWeekday: null,
     },
     googleAuth: null,
     activeMyChannelId: "",
@@ -40,6 +42,7 @@
   const VIEW_TITLES = {
     outliers: "Video Đột Phá & Phân Tích Đối Thủ",
     keywords: "Nghiên Cứu Từ Khóa — Nhu Cầu Xem & Độ Cạnh Tranh",
+    trends: "Tìm Từ Khóa Đang Xu Hướng Tăng",
     ideas: "Gợi Ý Ý Tưởng Hàng Ngày & Viết Kịch Bản Chi Tiết",
     spy: "Soi Thẻ Từ Khóa Ẩn & Kiểm Tra Điểm Tối Ưu SEO (0–100)",
     abtest: "Ướm Thử Ảnh Bìa Lên Trang Chủ YouTube & Chấm Điểm So Sánh A/B",
@@ -185,6 +188,8 @@
       renderNicheKeywords();
     } else if (viewName === "keywords") {
       loadRecentKeywords();
+    } else if (viewName === "trends") {
+      loadRecentTrendScans();
     } else if (viewName === "ideas") {
       loadDailyIdeas();
     } else if (viewName === "spy") {
@@ -420,6 +425,145 @@
   }
 
   // ─── PHÂN HỆ 2: Nghiên Cứu Từ Khóa ───────────────────────────────────────────
+  // ─── Tìm Từ Khóa Đang Xu Hướng Tăng ─────────────────────────────────────────
+  const TREND_LEVEL_STYLES = {
+    explosive: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+    rising: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+    stable: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+    cooling: "bg-slate-500/15 text-slate-400 border-slate-500/30",
+  };
+
+  function fmtDateTimeVi(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return isNaN(d) ? "" : d.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+  }
+
+  async function loadRecentTrendScans() {
+    try {
+      const data = await apiFetch("/api/trends/recent");
+      const items = data.items || [];
+      const bar = $("trendRecentBar");
+      if (!items.length) {
+        bar.innerHTML = `<span class="text-slate-500">Gợi ý bấm thử ngay:</span>
+          ${["lịch sử việt nam", "vũ trụ", "nấu ăn", "ai"].map((sample) =>
+            `<button type="button" data-trend-seed="${esc(sample)}" class="px-2.5 py-1 rounded-full bg-[#172033] hover:bg-[#212e49] text-slate-300 border border-[#263450] transition">${esc(sample)}</button>`
+          ).join("")}`;
+        return;
+      }
+      bar.innerHTML = `<span class="text-slate-500 mr-1">Chủ đề đã quét:</span>` +
+        items.map((it) => `
+          <button type="button" data-trend-seed="${esc(it.seed_display)}"
+            title="Từ khóa nóng nhất: ${esc(it.top_keyword || "")}"
+            class="px-2.5 py-1 rounded-full bg-[#172033] hover:bg-[#212e49] border border-[#263450] text-slate-200 inline-flex items-center gap-1.5 transition">
+            <span>${esc(it.seed_display)}</span>
+            <span class="font-mono-num font-bold text-emerald-400">${Number(it.top_score || 0)}đ</span>
+          </button>
+        `).join("");
+    } catch (_) {}
+  }
+
+  async function runRisingKeywordScan(seed, forceRefresh = false) {
+    const s = (seed || "").trim();
+    if (!s) return;
+
+    $("trendSeedInput").value = s;
+    $("trendLoading").classList.remove("hidden");
+    $("trendResultContainer").classList.add("hidden");
+    $("trendSearchBtn").disabled = true;
+    refreshIcons();
+
+    try {
+      const report = await apiFetch("/api/trends/rising", {
+        method: "POST",
+        body: JSON.stringify({
+          seed: s,
+          max_candidates: Number($("trendMaxCandidates").value || 10),
+          force_refresh: forceRefresh,
+        }),
+      });
+      renderRisingKeywords(report);
+      loadRecentTrendScans();
+      toast(
+        report.from_cache
+          ? `Đã mở kết quả quét "${s}" lưu trong 6 giờ qua. Tích "Quét dữ liệu mới nhất" để quét lại.`
+          : `Đã tìm xong từ khóa đang lên cho "${s}"!`,
+        "success"
+      );
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      $("trendLoading").classList.add("hidden");
+      $("trendSearchBtn").disabled = false;
+      refreshIcons();
+    }
+  }
+
+  function renderRisingKeywords(r) {
+    $("trendResultContainer").classList.remove("hidden");
+    const items = r.keywords || [];
+    const failedNote = (r.failed || []).length ? ` · ${r.failed.length} từ khóa quét lỗi` : "";
+    $("trendMetaText").textContent =
+      `${items.length} từ khóa · quét lúc ${fmtDateTimeVi(r.scanned_at)}${r.from_cache ? " (đã lưu)" : ""}${failedNote}`;
+
+    $("trendTableBody").innerHTML = items.length
+      ? items.map((k) => {
+          const badge = TREND_LEVEL_STYLES[k.trend_level] || TREND_LEVEL_STYLES.stable;
+          const momentumColor = k.momentum >= 1.5 ? "text-emerald-400" : (k.momentum >= 0.8 ? "text-slate-300" : "text-rose-400");
+          let growthHtml = `<span class="text-slate-600" title="Chưa có lần quét nào cách đây hơn 20 giờ">—</span>`;
+          if (k.growth_pct !== null && k.growth_pct !== undefined) {
+            const up = k.growth_pct >= 0;
+            growthHtml = `<span class="${up ? "text-emerald-400" : "text-rose-400"}" title="So với lần quét ${esc(fmtDateTimeVi(k.previous_scanned_at))}">${up ? "▲" : "▼"} ${Math.abs(k.growth_pct).toFixed(1)}%</span>`;
+          }
+          const hot = (k.hot_videos || []).map((v) => `
+            <a href="${esc(v.url)}" target="_blank" rel="noopener" class="flex items-center gap-2 min-w-0 hover:text-blue-300">
+              <img src="${esc(v.thumbnail)}" alt="" loading="lazy" class="w-16 h-9 rounded object-cover shrink-0" />
+              <span class="truncate">${esc(v.title)}</span>
+              <span class="shrink-0 text-slate-500 font-mono-num">${fmtCompact(v.views_per_day)}/ngày · ${v.age_days} ngày trước</span>
+            </a>
+          `).join("");
+          return `
+            <tr class="hover:bg-[#151d2f] align-top">
+              <td class="py-2.5 px-4 min-w-[240px] max-w-[460px]">
+                <details>
+                  <summary class="cursor-pointer font-medium text-slate-200">${esc(k.keyword)}</summary>
+                  <div class="mt-2 space-y-1.5 text-xs text-slate-300">
+                    ${hot || `<span class="text-slate-500">Không có video mới trong 30 ngày.</span>`}
+                    <div class="text-[11px] text-slate-500">Điểm thành phần: tốc độ ${k.components.velocity} · đà tăng ${k.components.momentum} · độ mới ${k.components.freshness} · ${k.recent_video_count} video mới</div>
+                  </div>
+                </details>
+              </td>
+              <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                <span class="font-mono-num font-bold text-slate-100">${k.trend_score}</span>
+                <span class="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badge}">${esc(k.trend_label)}</span>
+              </td>
+              <td class="py-2.5 px-3 text-right font-mono-num text-slate-200">${fmtNum(k.median_recent_vpd)}</td>
+              <td class="py-2.5 px-3 text-right font-mono-num font-semibold ${momentumColor}">x${Number(k.momentum).toFixed(2)}</td>
+              <td class="py-2.5 px-3 text-right font-mono-num text-slate-300">${k.fresh_share}%</td>
+              <td class="py-2.5 px-3 text-right font-mono-num">${growthHtml}</td>
+              <td class="py-2.5 px-4 text-right">
+                <button type="button" data-inspect-kw="${esc(k.keyword)}"
+                  class="px-2.5 py-1 rounded bg-[#172033] hover:bg-[#0066ff] text-xs font-medium text-blue-300 hover:text-white transition whitespace-nowrap">
+                  Chấm điểm cạnh tranh →
+                </button>
+              </td>
+            </tr>
+          `;
+        }).join("")
+      : `<tr><td colspan="7" class="py-8 text-center text-slate-500">Không có dữ liệu.</td></tr>`;
+
+    const terms = r.emerging_terms || [];
+    $("trendEmergingTerms").innerHTML = terms.length
+      ? terms.map((t) => `
+          <button type="button" data-inspect-kw="${esc(t.term)}"
+            class="px-2.5 py-1 rounded-full bg-[#172033] hover:bg-[#212e49] border border-[#263450] text-slate-200 inline-flex items-center gap-1.5 transition">
+            <span>${esc(t.term)}</span>
+            <span class="text-slate-500 font-mono-num">${t.count} video · ${fmtCompact(t.avg_views_per_day)}/ngày</span>
+          </button>
+        `).join("")
+      : `<span class="text-slate-500">Chưa thấy cụm từ nào lặp lại đủ nhiều.</span>`;
+  }
+
   async function loadRecentKeywords() {
     try {
       const data = await apiFetch("/api/keywords/recent");
@@ -2105,6 +2249,7 @@
     // Hộp thoại cài đặt AI
     $("openAiConfigBtn").addEventListener("click", openAiModal);
     $("closeAiModalBtn").addEventListener("click", closeAiModal);
+    $("loadModelsBtn").addEventListener("click", () => loadAllModels(false));
     $("cancelAiModalBtn").addEventListener("click", closeAiModal);
     $("discoverModelsBtn").addEventListener("click", discoverGoogleModelsFromKey);
     $("modalModelSelect").addEventListener("change", () => {
@@ -2195,6 +2340,12 @@
       const recentSpyBtn = e.target.closest("[data-spy-vid]");
       if (recentSpyBtn) {
         runVideoDeepSpy(recentSpyBtn.dataset.spyVid, $("spyForceRefreshCheck").checked);
+        return;
+      }
+
+      const trendSeedBtn = e.target.closest("[data-trend-seed]");
+      if (trendSeedBtn) {
+        runRisingKeywordScan(trendSeedBtn.dataset.trendSeed, $("trendForceRefreshCheck").checked);
         return;
       }
 
@@ -2320,6 +2471,12 @@
     $("kwSearchForm").addEventListener("submit", (e) => {
       e.preventDefault();
       runKeywordInspection($("kwSearchInput").value, $("kwForceRefreshCheck").checked);
+    });
+
+    // Tìm từ khóa đang xu hướng tăng
+    $("trendSearchForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      runRisingKeywordScan($("trendSeedInput").value, $("trendForceRefreshCheck").checked);
     });
 
     // Soi thẻ từ khóa ẩn
@@ -2775,190 +2932,406 @@
         .join("");
     }
 
-    // Phân loại Video Mới Tải Lên (< 7 ngày) vs Video >= 7 ngày view thấp + nút Tối ưu AI từng video
-    const newUploads = cmp.my_new_uploads || [];
-    const staleLow = cmp.my_stale_low_views || [];
-    $("myNewUploadsCount").textContent = String(newUploads.length);
-    $("myStaleLowCount").textContent = String(staleLow.length);
-
-    const renderActionVideoList = (list, elId, emptyMsg, isNewGroup) => {
-      const el = $(elId);
-      if (!list || !list.length) {
-        el.innerHTML = `<div class="text-xs text-slate-400 py-3">${esc(emptyMsg)}</div>`;
-        return;
-      }
-      el.innerHTML = list
-        .map((v) => {
-          const ageBadge = v.age_days !== null && v.age_days !== undefined
-            ? (isNewGroup
-              ? `<span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">Mới ${v.age_days} ngày</span>`
-              : `<span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">${v.age_days} ngày</span>`)
-            : `<span class="px-1.5 py-0.5 rounded text-xs bg-slate-700/60 text-slate-300">≥ 7 ngày</span>`;
-
-          return `
-          <div class="flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] hover:border-[#2e4063] transition">
-            <a href="${esc(v.url)}" target="_blank" rel="noopener" class="flex items-center gap-2.5 min-w-0 flex-1">
-              <img src="${esc(v.thumbnail || "")}" alt="" class="w-20 h-12 rounded object-cover shrink-0 bg-[var(--bg-elevated)]" />
-              <div class="min-w-0 flex-1">
-                <div class="text-xs font-medium text-slate-100 line-clamp-2 hover:text-blue-400">${esc(v.title)}</div>
-                <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400 font-mono">
-                  ${ageBadge}
-                  <span>${fmtNum(v.views)} views</span>
-                  <span>•</span>
-                  <span>${v.duration_min ?? "?"} phút</span>
-                </div>
-              </div>
-            </a>
-            <button type="button" data-opt-my-vid="${esc(v.video_id)}" data-opt-my-title="${esc(v.title)}"
-              class="opt-my-vid-btn px-2.5 py-1.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white shrink-0 flex items-center gap-1 transition">
-              <i data-lucide="sparkles" class="w-3 h-3"></i>
-              <span>Tối ưu AI</span>
-            </button>
-          </div>`;
-        })
-        .join("");
-    };
-
-    renderActionVideoList(
-      newUploads,
-      "myNewUploadsList",
-      "Không có video nào mới tải lên trong 7 ngày gần đây.",
-      true
-    );
-    renderActionVideoList(
-      staleLow,
-      "myStaleLowList",
-      "Tuyệt vời! Không có video nào ≥ 7 ngày bị tụt lượt xem.",
-      false
-    );
-
-    const winnersEl = $("myTopWinnersList");
-    const winnersList = cmp.my_top_winners || [];
-    if (!winnersList.length) {
-      winnersEl.innerHTML = `<div class="text-xs text-slate-400">Chưa có video đột phá.</div>`;
-    } else {
-      winnersEl.innerHTML = winnersList
-        .map(
-          (v) => `
-        <a href="${esc(v.url)}" target="_blank" rel="noopener" class="flex items-center gap-3 p-2 rounded-lg bg-[var(--bg-input)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition">
-          <img src="${esc(v.thumbnail || "")}" alt="" class="w-24 h-14 rounded object-cover shrink-0 bg-[var(--bg-elevated)]" />
-          <div class="min-w-0 flex-1">
-            <div class="text-xs font-medium text-slate-100 line-clamp-2">${esc(v.title)}</div>
-            <div class="mt-1 flex items-center gap-2 text-xs text-slate-400 font-mono">
-              <span>${fmtNum(v.views)} views</span>
-              <span>•</span>
-              <span class="${outlierBadgeClass(v.outlier_score)} px-1.5 py-0.5 rounded text-xs">${v.outlier_score}x</span>
-              <span>•</span>
-              <span>${v.duration_min ?? "?"} phút</span>
-            </div>
-          </div>
-        </a>`
-        )
-        .join("");
-    }
+    state.myVideoStatus = cmp.my_video_status || { items: [], counts: {} };
+    if (!state.myVideoFilter) state.myVideoFilter = "all";
+    renderMyVideoStatus();
+    renderMyChannelHealth(cmp.health);
   }
 
-  async function optimizeSingleMyVideo(videoId, videoTitle, forceRefresh = false) {
-    const box = $("mySingleVideoOptBox");
-    if (!box || !videoId) return;
+  function renderMyChannelHealth(health) {
+    const sec = $("myChannelHealthSection");
+    if (!sec) return;
+    if (!health || !health.has_data) {
+      sec.classList.add("hidden");
+      return;
+    }
+    sec.classList.remove("hidden");
 
-    box.classList.remove("hidden");
-    box.innerHTML = `
-      <div class="flex items-center gap-2 text-xs text-blue-300 py-2">
-        <i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>
-        <span>AI đang tối ưu trọn gói (Tiêu đề, Mô tả, Thẻ Tag &amp; Ảnh bìa) cho video: <strong>${esc(videoTitle)}</strong>...</span>
+    const score = Number(health.score || 0);
+    const scoreEl = $("myHealthScoreVal");
+    const gradeEl = $("myHealthGradeBadge");
+    scoreEl.textContent = score;
+    scoreEl.className = `text-2xl font-bold font-mono ${score >= 75 ? "text-emerald-400" : score >= 55 ? "text-amber-400" : "text-rose-400"}`;
+    gradeEl.textContent = health.grade || "—";
+    gradeEl.className = `px-2 py-0.5 rounded text-[10px] font-semibold border ${
+      score >= 75
+        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+        : score >= 55
+        ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+        : "bg-rose-500/15 text-rose-300 border-rose-500/30"
+    }`;
+
+    $("myHealthPillarsGrid").innerHTML = (health.pillars || [])
+      .map((p) => {
+        const s = Number(p.score || 0);
+        const barColor = s >= 75 ? "bg-emerald-500" : s >= 55 ? "bg-amber-500" : "bg-rose-500";
+        return `
+        <div class="panel-elevated p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-slate-200">${esc(p.label)}</span>
+            <span class="text-sm font-bold font-mono text-slate-100">${s}<span class="text-[10px] text-slate-500">/100</span></span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-[#172033] overflow-hidden">
+            <div class="h-full ${barColor} rounded-full transition-all" style="width:${Math.max(4, Math.min(100, s))}%"></div>
+          </div>
+          <div class="text-[11px] text-slate-400">${esc(p.note || "")}</div>
+        </div>`;
+      })
+      .join("");
+
+    // Biểu đồ Nhịp đăng 8 tuần
+    const cad = health.cadence || {};
+    const weeks = cad.weeks || [];
+    $("myCadenceSummary").textContent = `${cad.avg_per_week ?? 0} video/tuần${cad.days_since_last !== null && cad.days_since_last !== undefined ? ` • Gần nhất: ${cad.days_since_last} ngày trước` : ""}`;
+    if (state.charts.myCadence) state.charts.myCadence.destroy();
+    state.charts.myCadence = new Chart($("myCadenceChart"), {
+      type: "bar",
+      data: {
+        labels: weeks.map((w) => w.label),
+        datasets: [{
+          label: "Số video đăng",
+          data: weeks.map((w) => w.count),
+          backgroundColor: "rgba(59, 130, 246, 0.75)",
+          borderRadius: 4,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1f2a40" } },
+          y: { beginAtZero: true, ticks: { stepSize: 1, color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1f2a40" } },
+        },
+      },
+    });
+
+    // Biểu đồ Hiệu quả theo Thứ trong tuần
+    const wd = health.weekday_stats || [];
+    $("myBestWeekdayBadge").textContent = health.best_day ? `Tốt nhất: ${health.best_day.weekday} (${health.best_day.avg_ratio}x)` : "Chưa đủ dữ liệu";
+    if (state.charts.myWeekday) state.charts.myWeekday.destroy();
+    state.charts.myWeekday = new Chart($("myWeekdayChart"), {
+      type: "bar",
+      data: {
+        labels: wd.map((w) => w.weekday.replace("Thứ ", "T")),
+        datasets: [{
+          label: "Tỷ lệ so với trung vị (x)",
+          data: wd.map((w) => w.avg_ratio),
+          backgroundColor: wd.map((w) =>
+            health.best_day && w.weekday === health.best_day.weekday ? "rgba(16, 185, 129, 0.85)" : "rgba(148, 163, 184, 0.45)"
+          ),
+          borderRadius: 4,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1f2a40" } },
+          y: { beginAtZero: true, ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1f2a40" } },
+        },
+      },
+    });
+
+    // Checklist Việc cần làm
+    const acts = health.actions || [];
+    $("myHealthActionsList").innerHTML = acts.length
+      ? acts
+          .map((a) => {
+            const badge =
+              a.priority === "high"
+                ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/30 shrink-0">Ưu tiên cao</span>`
+                : a.priority === "medium"
+                ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">Nên làm</span>`
+                : `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">Tối ưu</span>`;
+            return `
+            <div class="p-2.5 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-slate-100">${esc(a.title)}</span>
+                ${badge}
+              </div>
+              <div class="text-[11px] text-slate-400 leading-snug">${esc(a.detail)}</div>
+            </div>`;
+          })
+          .join("")
+      : `<div class="text-xs text-emerald-400 p-3 rounded-lg bg-[#0b101b] border border-[#1f2a40]">Kênh đang vận hành ổn định, chưa có vấn đề nổi bật.</div>`;
+
+    // Video điểm SEO thấp nhất
+    const lowSeo = health.seo_lowest || [];
+    $("myLowSeoList").innerHTML = lowSeo.length
+      ? lowSeo
+          .map((v) => {
+            const s = Number(v.seo_score || 0);
+            const cls = s >= 70 ? "text-emerald-400" : s >= 50 ? "text-amber-400" : "text-rose-400";
+            return `
+            <button type="button" data-vid="${esc(v.video_id)}" class="low-seo-jump-btn w-full text-left p-2.5 rounded-lg bg-[#0b101b] hover:bg-[#172033] border border-[#1f2a40] flex items-center justify-between gap-3 transition">
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-medium text-slate-100 truncate">${esc(v.title)}</div>
+                <div class="text-[11px] text-slate-400 truncate mt-0.5">${esc((v.seo_issues || [])[0] || "SEO ổn")} • ${v.tag_count} tags</div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-sm font-bold font-mono ${cls}">${s}/100</div>
+                <div class="text-[10px] text-blue-400">Chẩn đoán →</div>
+              </div>
+            </button>`;
+          })
+          .join("")
+      : `<div class="text-xs text-slate-400">Chưa có video để chấm điểm SEO.</div>`;
+
+    $("myLowSeoList").querySelectorAll(".low-seo-jump-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const vid = btn.dataset.vid;
+        $("myVideoDiagnosisPanel")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        diagnoseMyVideo(vid, false);
+      });
+    });
+  }
+
+  function evaluatePrePublishSeo() {
+    const titleEl = $("prePubTitle");
+    const tagsEl = $("prePubTags");
+    const descEl = $("prePubDesc");
+    if (!titleEl || !tagsEl || !descEl) return;
+
+    const title = titleEl.value || "";
+    const tags = (tagsEl.value || "")
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const desc = descEl.value || "";
+
+    $("prePubTitleLen").textContent = `${title.length} ký tự`;
+    $("prePubTagsLen").textContent = `${tags.length} tags`;
+    $("prePubDescLen").textContent = `${desc.trim().length} ký tự`;
+
+    const tl = title.length;
+    const dl = desc.trim().length;
+    const titleLow = title.toLowerCase();
+    const tagTokens = tags.flatMap((t) => (t.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || []).filter((w) => w.length >= 3));
+    const hasTagInTitle = tagTokens.some((w) => titleLow.includes(w));
+    const hasHookSignal = /\d|\?/.test(title);
+    const hasRichDesc = /https?:\/\/|#\w+|\b\d{1,2}:\d{2}\b/i.test(desc);
+
+    const checks = [
+      { ok: tl >= 30 && tl <= 70, pts: tl >= 30 && tl <= 70 ? 20 : (tl >= 20 && tl <= 80 ? 10 : 0), label: "Độ dài tiêu đề 30–70 ký tự (20đ)" },
+      { ok: tags.length >= 8, pts: tags.length >= 8 ? 25 : (tags.length >= 4 ? 15 : (tags.length >= 1 ? 8 : 0)), label: "Gắn từ 8 thẻ Tags trở lên (25đ)" },
+      { ok: dl >= 250, pts: dl >= 250 ? 20 : (dl >= 100 ? 10 : 0), label: "Mô tả dài từ 250 ký tự trở lên (20đ)" },
+      { ok: hasTagInTitle, pts: hasTagInTitle ? 15 : 0, label: "Tiêu đề có chứa từ khóa trong Tags (15đ)" },
+      { ok: hasRichDesc, pts: hasRichDesc ? 10 : 0, label: "Mô tả có #hashtag, link hoặc 00:00 mục lục (10đ)" },
+      { ok: hasHookSignal, pts: hasHookSignal ? 10 : 0, label: "Tiêu đề có con số hoặc câu hỏi tò mò (10đ)" },
+    ];
+
+    const total = checks.reduce((sum, c) => sum + c.pts, 0);
+    const badge = $("prePubScoreBadge");
+    badge.textContent = `${total}/100`;
+    badge.className = `px-2.5 py-1 rounded-md bg-[#0b101b] border border-[#263450] text-sm font-bold font-mono ${
+      total >= 75 ? "text-emerald-400" : total >= 50 ? "text-amber-400" : "text-rose-400"
+    }`;
+
+    $("prePubChecklist").innerHTML = checks
+      .map(
+        (c) => `
+      <div class="flex items-center justify-between gap-2 ${c.ok ? "text-emerald-300" : c.pts > 0 ? "text-amber-300" : "text-slate-400"}">
+        <span>${c.ok ? "✓" : c.pts > 0 ? "◐" : "○"} ${esc(c.label)}</span>
+        <span class="font-mono text-[10px]">+${c.pts}</span>
+      </div>`
+      )
+      .join("");
+  }
+
+  const VIDEO_STATUS_META = {
+    new: { label: "Vừa đăng", cls: "bg-sky-500/15 text-sky-300 border-sky-500/30" },
+    watching: { label: "Đang theo dõi", cls: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
+    winner: { label: "Đột phá", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
+    flop: { label: "Hụt hơi thật sự", cls: "bg-rose-500/15 text-rose-300 border-rose-500/30" },
+    normal: { label: "Bình thường", cls: "bg-slate-500/15 text-slate-300 border-slate-500/30" },
+  };
+
+  function renderMyVideoStatus() {
+    const data = state.myVideoStatus || { items: [], counts: {} };
+    const counts = data.counts || {};
+    const total = (data.items || []).length;
+    const tabs = [["all", "Tất cả", total]].concat(
+      Object.keys(VIDEO_STATUS_META).map((k) => [k, VIDEO_STATUS_META[k].label, counts[k] || 0])
+    );
+    $("myVideoStatusTabs").innerHTML = tabs
+      .map(([key, label, n]) => {
+        const active = state.myVideoFilter === key;
+        return `<button type="button" data-filter="${key}" class="my-video-tab px-2.5 py-1 rounded-md border text-[11px] font-medium transition ${
+          active ? "bg-[#0066ff] border-[#0066ff] text-white" : "bg-[#0b101b] border-[#263450] text-slate-300 hover:bg-[#172033]"
+        }">${esc(label)} <span class="font-mono opacity-80">${n}</span></button>`;
+      })
+      .join("");
+    $("myVideoStatusTabs").querySelectorAll(".my-video-tab").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.myVideoFilter = b.dataset.filter;
+        renderMyVideoStatus();
+      });
+    });
+
+    const list = (data.items || []).filter((v) => state.myVideoFilter === "all" || v.status === state.myVideoFilter);
+    const listEl = $("myVideoStatusList");
+    if (!list.length) {
+      listEl.innerHTML = `<div class="text-xs text-slate-400">Không có video nào ở nhóm này.</div>`;
+      return;
+    }
+    listEl.innerHTML = list
+      .map((v) => {
+        const meta = VIDEO_STATUS_META[v.status] || VIDEO_STATUS_META.normal;
+        const selected = state.activeDiagnoseVideoId === v.video_id;
+        const age = v.age_days === null || v.age_days === undefined ? "?" : `${v.age_days} ngày trước`;
+        return `
+        <div data-vid="${esc(v.video_id)}" class="my-video-card p-2.5 rounded-lg border transition cursor-pointer ${
+          selected ? "bg-[#12203a] border-blue-500/60" : "bg-[#0b101b] border-[#1f2a40] hover:bg-[#111a2b]"
+        }">
+          <div class="flex gap-3">
+            <img src="${esc(v.thumbnail || "")}" alt="" referrerpolicy="no-referrer" class="w-24 h-14 rounded object-cover shrink-0 bg-[#172033]" />
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-medium text-slate-100 line-clamp-2">${esc(v.title)}</div>
+              <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400 font-mono">
+                <span class="px-1.5 py-0.5 rounded border ${meta.cls} font-sans font-semibold">${esc(v.status_label)}</span>
+                <span>${fmtNum(v.views)} views</span><span>•</span><span>${esc(age)}</span><span>•</span>
+                <span>${v.ratio}x</span><span>•</span><span>${v.format === "short" ? "Shorts" : "Video dài"}</span>
+              </div>
+            </div>
+          </div>
+          <div class="mt-1.5 text-[11px] text-slate-400 leading-snug">${esc(v.status_reason)}</div>
+          <div class="mt-2 flex justify-end">
+            <button type="button" class="my-video-diagnose-btn px-2.5 py-1 rounded bg-[#172033] hover:bg-[#0066ff] border border-[#283652] text-[11px] font-semibold text-slate-200 hover:text-white transition" data-vid="${esc(v.video_id)}">Phân tích &amp; gợi ý sửa</button>
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    listEl.querySelectorAll(".my-video-diagnose-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        diagnoseMyVideo(btn.dataset.vid, false);
+      });
+    });
+    listEl.querySelectorAll(".my-video-card").forEach((card) => {
+      card.addEventListener("click", () => diagnoseMyVideo(card.dataset.vid, false, true));
+    });
+  }
+
+  function renderVideoDiagnosis(videoId, payload) {
+    const panel = $("myVideoDiagnosisPanel");
+    const v = (state.myVideoStatus?.items || []).find((x) => x.video_id === videoId) || {};
+    const d = payload.diagnosis || {};
+    const scoreColor = (s) => (s >= 75 ? "text-emerald-400" : s >= 50 ? "text-amber-400" : "text-rose-400");
+    const bullets = (arr, color) =>
+      (arr || []).map((x) => `<li class="${color}">${esc(x)}</li>`).join("") || `<li class="text-slate-500">Không có</li>`;
+    const block = (title, a) => `
+      <div class="p-3 rounded-lg bg-[#111726] border border-[#1f2a40] space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-100">${title}</span>
+          <span class="text-sm font-bold font-mono ${scoreColor(Number(a?.score || 0))}">${Number(a?.score || 0)}/100</span>
+        </div>
+        <ul class="list-disc list-inside text-[11px] space-y-0.5">${bullets(a?.strengths, "text-emerald-300")}</ul>
+        <ul class="list-disc list-inside text-[11px] space-y-0.5">${bullets(a?.problems, "text-rose-300")}</ul>
       </div>`;
-    refreshIcons();
-    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
+    const options = (d.options || [])
+      .map((o, i) => {
+        const tags = (o.tags || []).join(", ");
+        return `
+        <div class="p-3 rounded-lg bg-[#111726] border border-blue-500/30 space-y-2">
+          <div class="text-xs font-bold text-blue-300">${esc(o.label || `Phương án ${i + 1}`)}</div>
+          <div class="text-sm font-semibold text-slate-100">${esc(o.title || "")}</div>
+          <div class="p-2 rounded bg-[#0b101b] border border-amber-500/20 space-y-0.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-semibold uppercase text-amber-400">Ảnh bìa mới</span>
+              ${o.thumbnail_text ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">Chữ: "${esc(o.thumbnail_text)}"</span>` : ""}
+            </div>
+            <p class="text-[11px] text-slate-300 leading-relaxed">${esc(o.thumbnail_concept || "")}</p>
+          </div>
+          <p class="text-[11px] text-slate-400"><span class="text-slate-300 font-medium">Lý do:</span> ${esc(o.why || "")}</p>
+          <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-[#1f2a40]">
+            <span class="text-[10px] text-slate-500 font-mono truncate">${esc(tags)}</span>
+            <div class="flex gap-1.5 shrink-0">
+              <button type="button" class="diag-copy px-2 py-0.5 rounded bg-[#172033] hover:bg-[#0066ff] text-[10px] text-slate-200 transition" data-copy="${esc(o.title || "")}">Copy tiêu đề</button>
+              ${tags ? `<button type="button" class="diag-copy px-2 py-0.5 rounded bg-[#172033] hover:bg-[#0066ff] text-[10px] text-slate-200 transition" data-copy="${esc(tags)}">Copy tags</button>` : ""}
+            </div>
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    panel.innerHTML = `
+      <div class="space-y-3">
+        <div class="flex gap-3">
+          <img src="${esc(v.thumbnail || "")}" alt="" referrerpolicy="no-referrer" class="w-32 h-[72px] rounded object-cover shrink-0 bg-[#172033]" />
+          <div class="min-w-0 flex-1">
+            <div class="text-sm font-semibold text-slate-100">${esc(v.title || "")}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">${esc(v.status_label || "")} • ${fmtNum(v.views)} views • ${v.age_days ?? "?"} ngày • ${v.ratio}x trung vị</div>
+            <a href="${esc(v.url || "#")}" target="_blank" rel="noopener" class="text-[11px] text-blue-400 hover:underline">Mở video trên YouTube</a>
+          </div>
+          <button type="button" id="rediagnoseBtn" class="self-start shrink-0 px-2.5 py-1 rounded bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-[11px] text-slate-200">Phân tích lại</button>
+        </div>
+        <div class="p-3 rounded-lg bg-blue-500/10 border border-blue-500/30 text-xs text-slate-200 leading-relaxed">
+          <span class="font-semibold text-blue-300">Kết luận:</span> ${esc(d.verdict || "")}
+          ${d.has_image_analysis ? "" : `<div class="mt-1 text-[11px] text-amber-300">Không tải được ảnh bìa nên phần thumbnail chỉ mang tính tham khảo.</div>`}
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          ${block("Phân tích Tiêu đề", d.title_analysis)}
+          ${block("Phân tích Thumbnail", d.thumbnail_analysis)}
+        </div>
+        ${d.tags_keywords_notes ? `<div class="text-[11px] text-slate-300"><span class="font-semibold text-slate-100">Tag &amp; từ khóa:</span> ${esc(d.tags_keywords_notes)}</div>` : ""}
+        <div class="text-xs font-semibold uppercase tracking-wider text-emerald-400 pt-1">3 phương án sửa</div>
+        <div class="space-y-2.5">${options || `<div class="text-xs text-slate-400">AI chưa trả về phương án nào.</div>`}</div>
+      </div>`;
+
+    panel.querySelectorAll(".diag-copy").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(b.dataset.copy || "");
+          toast("Đã sao chép!", "success");
+        } catch {
+          toast("Không thể tự động sao chép.", "error");
+        }
+      });
+    });
+    $("rediagnoseBtn")?.addEventListener("click", () => diagnoseMyVideo(videoId, true));
+  }
+
+  async function diagnoseMyVideo(videoId, force = false, cacheOnly = false) {
+    state.activeDiagnoseVideoId = videoId;
+    renderMyVideoStatus();
+    const panel = $("myVideoDiagnosisPanel");
+
+    if (cacheOnly) {
+      try {
+        const res = await apiFetch(`/api/my-channel/video-diagnose/${encodeURIComponent(videoId)}`);
+        if (res.cached) {
+          renderVideoDiagnosis(videoId, res.cached);
+          return;
+        }
+      } catch {
+        /* bỏ qua, hiển thị hướng dẫn bên dưới */
+      }
+      const v = (state.myVideoStatus?.items || []).find((x) => x.video_id === videoId) || {};
+      panel.innerHTML = `<div class="space-y-2"><div class="text-sm font-semibold text-slate-100">${esc(v.title || "")}</div><div class="text-xs text-slate-400">${esc(v.status_reason || "")}</div><div class="text-xs text-slate-400">Bấm <strong>Phân tích &amp; gợi ý sửa</strong> để AI đánh giá tiêu đề, thumbnail và đưa ra 3 phương án.</div></div>`;
+      return;
+    }
+
+    panel.innerHTML = `<div class="text-xs text-slate-300 animate-pulse">AI đang xem thumbnail, đọc tiêu đề và tag của video này...</div>`;
     try {
-      const compId = $("myCompareCompetitorSelect")?.value || "ALL";
-      const data = await apiFetch("/api/my-channel/optimize-video", {
+      const res = await apiFetch("/api/my-channel/video-diagnose", {
         method: "POST",
         body: JSON.stringify({
           video_id: videoId,
-          competitor_channel_id: compId,
           my_channel_id: state.activeMyChannelId || null,
           api_key: getStoredApiKey(),
           model_name: getStoredModel(),
-          force_refresh: forceRefresh,
+          force_refresh: force,
         }),
       });
-      renderSingleMyVideoOptimization(data.optimization, videoTitle, Boolean(data.from_cache));
+      renderVideoDiagnosis(videoId, res);
     } catch (err) {
-      box.innerHTML = `<div class="text-xs text-rose-300">Không tối ưu được video này: ${esc(err.message)}</div>`;
+      panel.innerHTML = `<div class="text-xs text-rose-300">${esc(err.message)}</div>`;
       toast(err.message, "error");
-      if (err.message.includes("API Key") || err.message.includes("Khóa")) openAiModal();
     }
-  }
-
-  function renderSingleMyVideoOptimization(opt, videoTitle, fromCache) {
-    const box = $("mySingleVideoOptBox");
-    if (!box || !opt) return;
-    const tagsJoined = (opt.new_tags || []).join(", ");
-
-    box.classList.remove("hidden");
-    box.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
-        <div>
-          <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">${esc(opt.status_badge || "Tối ưu AI")}</span>
-            ${fromCache ? '<span class="text-xs text-emerald-400">● Đã lưu sẵn</span>' : ""}
-          </div>
-          <h4 class="text-sm font-bold text-slate-100 mt-1">${esc(videoTitle)}</h4>
-          ${opt.action_note ? `<p class="text-xs text-amber-300 mt-0.5">${esc(opt.action_note)}</p>` : ""}
-        </div>
-        <div class="flex items-center gap-2">
-          <button type="button" id="refreshSingleMyOptBtn" data-vid="${esc(opt.video_id)}" data-title="${esc(videoTitle)}"
-            class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs text-slate-200 border border-[var(--border-subtle)]">
-            Viết lại mới
-          </button>
-          <button type="button" id="closeSingleMyOptBtn" class="px-2 py-1 rounded bg-[var(--bg-elevated)] text-xs text-slate-400 hover:text-white">Đóng</button>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 text-xs">
-        <div class="space-y-3">
-          <div class="panel-elevated p-3 space-y-1.5">
-            <div class="font-semibold text-blue-400">1. Gợi ý 3 Tiêu đề mới dễ bấm hơn</div>
-            <ul class="space-y-1 text-slate-100 list-disc pl-4">
-              ${(opt.new_titles || []).map((t) => `<li>${esc(t)}</li>`).join("")}
-            </ul>
-          </div>
-
-          <div class="panel-elevated p-3 space-y-1.5">
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-emerald-400">2. Đoạn Mô tả mới chuẩn SEO</span>
-              <button type="button" class="copy-text-btn px-2 py-0.5 rounded bg-emerald-600/25 hover:bg-emerald-600 text-xs text-emerald-200 hover:text-white" data-copy-text="${esc(opt.new_description || "")}">
-                Sao chép Mô tả
-              </button>
-            </div>
-            <p class="text-slate-200 whitespace-pre-wrap leading-relaxed">${esc(opt.new_description || "")}</p>
-          </div>
-        </div>
-
-        <div class="space-y-3">
-          <div class="panel-elevated p-3 space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-cyan-400">3. Bộ Thẻ Tag mới (${(opt.new_tags || []).length} thẻ • ${tagsJoined.length}/500 ký tự)</span>
-              <button type="button" class="copy-text-btn px-2 py-0.5 rounded bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white" data-copy-text="${esc(tagsJoined)}">
-                Sao chép Tags
-              </button>
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              ${(opt.new_tags || []).map((t) => `<span class="px-2 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-cyan-300">${esc(t)}</span>`).join("")}
-            </div>
-          </div>
-
-          <div class="panel-elevated p-3 space-y-1.5">
-            <div class="font-semibold text-amber-400">4. Sửa Ảnh Bìa (Thumbnail)</div>
-            ${opt.thumbnail_audit ? `<p class="text-slate-300"><strong class="text-slate-100">Điểm yếu ảnh cũ:</strong> ${esc(opt.thumbnail_audit)}</p>` : ""}
-            ${opt.new_thumbnail_concept ? `<p class="text-slate-200"><strong class="text-emerald-300">Thiết kế mới:</strong> ${esc(opt.new_thumbnail_concept)}</p>` : ""}
-            ${opt.new_thumbnail_text ? `<p class="text-cyan-300"><strong>Chữ đặt lên ảnh:</strong> "${esc(opt.new_thumbnail_text)}"</p>` : ""}
-          </div>
-        </div>
-      </div>`;
-    refreshIcons();
   }
 
   function formatPlanJsonToMarkdown(plan) {
@@ -3517,6 +3890,11 @@
     });
 
     $("runMyAiPlanBtn")?.addEventListener("click", () => runMyChannelAiOptimization(false));
+
+    ["prePubTitle", "prePubTags", "prePubDesc"].forEach((id) => {
+      $(id)?.addEventListener("input", evaluatePrePublishSeo);
+    });
+    evaluatePrePublishSeo();
     $("refreshMyAiPlanBtn")?.addEventListener("click", () => runMyChannelAiOptimization(true));
 
     $("exportMyPlanMdBtn")?.addEventListener("click", () => {

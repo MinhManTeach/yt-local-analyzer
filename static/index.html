@@ -44,6 +44,11 @@
         <i data-lucide="compass" class="w-4 h-4 shrink-0"></i>
         <span>Nghiên Cứu Từ Khóa</span>
       </button>
+      <button class="nav-btn" data-view="trends">
+        <i data-lucide="trending-up" class="w-4 h-4 shrink-0"></i>
+        <span>Từ Khóa Đang Lên</span>
+        <span class="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">MỚI</span>
+      </button>
       <button class="nav-btn" data-view="spy">
         <i data-lucide="scan-search" class="w-4 h-4 shrink-0"></i>
         <span>Soi Thẻ Từ Khóa & Điểm SEO</span>
@@ -950,6 +955,91 @@
       </section>
 
       <!-- ================================================================
+           PHÂN HỆ MỚI: TÌM TỪ KHÓA ĐANG XU HƯỚNG TĂNG
+      ================================================================= -->
+      <section id="view-trends" class="hidden space-y-5">
+        <div class="panel p-5">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-base font-semibold text-slate-100">Tìm Từ Khóa Đang Xu Hướng Tăng</h2>
+              <p class="text-xs text-slate-400">Nhập một chủ đề gốc. Ứng dụng lấy các từ khóa gợi ý của YouTube, rồi so sánh tốc độ lượt xem/ngày của video đăng trong 30 ngày qua với video cũ trên trang đầu để tìm từ khóa đang lên.</p>
+            </div>
+            <label class="inline-flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none shrink-0">
+              <input id="trendForceRefreshCheck" type="checkbox" class="rounded bg-[#0b101b] border-[#2d3c59] text-blue-500 focus:ring-0" />
+              <span>Quét dữ liệu mới nhất từ YouTube</span>
+            </label>
+          </div>
+
+          <form id="trendSearchForm" class="flex flex-col sm:flex-row gap-2.5">
+            <div class="flex-1 relative">
+              <i data-lucide="trending-up" class="w-4 h-4 text-emerald-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="trendSeedInput" type="text" required placeholder="Nhập chủ đề gốc (VD: lịch sử việt nam, vũ trụ, nấu ăn healthy...)"
+                class="w-full pl-10 pr-4 py-2.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+            </div>
+            <select id="trendMaxCandidates" aria-label="Số từ khóa cần quét"
+              class="px-3 py-2.5 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-200 focus:outline-none">
+              <option value="6">6 từ khóa (nhanh)</option>
+              <option value="10" selected>10 từ khóa</option>
+              <option value="16">16 từ khóa (kỹ hơn)</option>
+            </select>
+            <button id="trendSearchBtn" type="submit"
+              class="px-5 py-2.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-semibold text-white flex items-center justify-center gap-2 transition shrink-0">
+              <i data-lucide="search" class="w-4 h-4"></i>
+              <span>Tìm Từ Khóa Đang Lên</span>
+            </button>
+          </form>
+
+          <div id="trendRecentBar" class="mt-3.5 flex flex-wrap items-center gap-1.5 text-xs"></div>
+        </div>
+
+        <div id="trendLoading" class="hidden panel p-5 text-sm text-slate-400" aria-busy="true">
+          <div class="flex items-center gap-2">
+            <i data-lucide="loader-2" class="w-4 h-4 animate-spin text-blue-400"></i>
+            <span>Đang quét YouTube cho từng từ khóa gợi ý (thường mất 10–30 giây)...</span>
+          </div>
+          <div class="mt-4 space-y-2">
+            <div class="h-10 rounded skeleton"></div>
+            <div class="h-10 rounded skeleton"></div>
+            <div class="h-10 rounded skeleton"></div>
+          </div>
+        </div>
+
+        <div id="trendResultContainer" class="hidden space-y-5">
+          <div class="panel overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-[#1f2a40] flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <h3 class="text-sm font-semibold text-slate-100">Bảng xếp hạng từ khóa theo Điểm Xu Hướng (0–100)</h3>
+              <span id="trendMetaText" class="text-[11px] text-slate-500"></span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead>
+                  <tr class="border-b border-[#1f2a40] bg-[#0d1320] text-xs text-slate-400">
+                    <th class="py-2.5 px-4">Từ khóa</th>
+                    <th class="py-2.5 px-3 text-right">Điểm xu hướng</th>
+                    <th class="py-2.5 px-3 text-right" title="Trung vị lượt xem/ngày của video đăng trong 30 ngày qua">View/ngày (video mới)</th>
+                    <th class="py-2.5 px-3 text-right" title="View/ngày video mới chia cho view/ngày video cũ trên trang đầu">Đà tăng</th>
+                    <th class="py-2.5 px-3 text-right" title="Tỷ lệ video đăng trong 30 ngày lọt trang đầu kết quả">Video mới lên top</th>
+                    <th class="py-2.5 px-3 text-right" title="Thay đổi View/ngày so với lần quét trước (cách ít nhất 20 giờ)">So lần quét trước</th>
+                    <th class="py-2.5 px-4 text-right">Hành động</th>
+                  </tr>
+                </thead>
+                <tbody id="trendTableBody" class="divide-y divide-[#1f2a40]"></tbody>
+              </table>
+            </div>
+            <p class="px-5 py-3 border-t border-[#1f2a40] text-[11px] text-slate-500">
+              Điểm xu hướng = 45% tốc độ view/ngày của video mới + 35% đà tăng so với video cũ + 20% tỷ lệ video mới lọt top. Quét lại sau 1 ngày trở lên để thấy % tăng/giảm thật theo thời gian.
+            </p>
+          </div>
+
+          <div class="panel p-5">
+            <h3 class="text-sm font-semibold text-slate-100">Cụm từ nổi lên trong các video mới của chủ đề gốc</h3>
+            <p class="text-xs text-slate-400 mb-3">Những cụm từ lặp lại trong tiêu đề video đăng 30 ngày qua — gợi ý góc khai thác mới. Bấm để chấm điểm cạnh tranh.</p>
+            <div id="trendEmergingTerms" class="flex flex-wrap gap-2 text-xs"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
            PHÂN HỆ 6: TỪ KHÓA XU HƯỚNG NGÁCH ĐỐI THỦ
       ================================================================= -->
       <section id="view-niche-kw" class="hidden space-y-5">
@@ -1424,6 +1514,115 @@
           <!-- KPI So sánh -->
           <div id="myCompareKpiGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
 
+          <!-- Sức khỏe Kênh & Lịch đăng hiệu quả (kiểu vidIQ Channel Audit) -->
+          <div id="myChannelHealthSection" class="panel p-4 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#1f2a40] pb-3">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                  <i data-lucide="heart-pulse" class="w-4 h-4 text-emerald-400"></i>
+                  <span>Sức khỏe Kênh &amp; Việc cần làm (kiểu vidIQ)</span>
+                </h3>
+                <p class="text-[11px] text-slate-400 mt-0.5">Chấm điểm 4 trụ cột, nhịp đăng 8 tuần, ngày đăng hút view nhất và danh sách video thiếu SEO.</p>
+              </div>
+              <div class="flex items-center gap-3 shrink-0">
+                <div class="text-right">
+                  <div class="text-[10px] uppercase text-slate-400">Điểm Sức khỏe</div>
+                  <div class="flex items-baseline gap-1.5">
+                    <span id="myHealthScoreVal" class="text-2xl font-bold font-mono text-emerald-400">0</span>
+                    <span class="text-xs text-slate-500">/100</span>
+                    <span id="myHealthGradeBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">—</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4 trụ cột -->
+            <div id="myHealthPillarsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+            <!-- Biểu đồ Nhịp đăng 8 tuần & Ngày đăng hiệu quả -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div class="panel-elevated p-3.5 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-slate-200">Nhịp đăng video (8 tuần gần nhất)</span>
+                  <span id="myCadenceSummary" class="text-[11px] text-slate-400 font-mono"></span>
+                </div>
+                <div class="h-44">
+                  <canvas id="myCadenceChart"></canvas>
+                </div>
+              </div>
+              <div class="panel-elevated p-3.5 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-slate-200">Hiệu quả theo Thứ trong tuần (x Trung vị)</span>
+                  <span id="myBestWeekdayBadge" class="text-[11px] text-emerald-400 font-medium"></span>
+                </div>
+                <div class="h-44">
+                  <canvas id="myWeekdayChart"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <!-- Việc cần làm & Top Video điểm SEO thấp -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div class="space-y-2">
+                <div class="text-xs font-semibold text-slate-200">Checklist Việc cần làm cho kênh</div>
+                <div id="myHealthActionsList" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+              </div>
+              <div class="space-y-2">
+                <div class="text-xs font-semibold text-slate-200">Video điểm SEO thấp nhất (bấm để chẩn đoán &amp; sửa)</div>
+                <div id="myLowSeoList" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Kiểm tra SEO trước khi đăng video mới (Pre-Publish Scorer kiểu vidIQ) -->
+          <div class="panel p-4 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                  <i data-lucide="clipboard-check" class="w-4 h-4 text-blue-400"></i>
+                  <span>Kiểm tra SEO trước khi đăng (Pre-Publish Checklist)</span>
+                </h3>
+                <p class="text-[11px] text-slate-400">Nhập nháp Tiêu đề, Mô tả và Tags cho video sắp đăng để chấm điểm SEO tức thì trước khi bấm Publish.</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-xs text-slate-400">Điểm SEO nháp:</span>
+                <span id="prePubScoreBadge" class="px-2.5 py-1 rounded-md bg-[#0b101b] border border-[#263450] text-sm font-bold font-mono text-amber-400">0/100</span>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+              <div class="lg:col-span-7 space-y-2.5">
+                <div>
+                  <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                    <label for="prePubTitle">Tiêu đề dự kiến (lý tưởng 30–70 ký tự)</label>
+                    <span id="prePubTitleLen" class="font-mono">0 ký tự</span>
+                  </div>
+                  <input id="prePubTitle" type="text" placeholder="VD: Tại sao Mặt Trăng đang rời xa Trái Đất mỗi năm?"
+                    class="w-full px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100" />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                    <label for="prePubTags">Thẻ Tags (cách nhau bằng dấu phẩy, nên ≥ 8 tags)</label>
+                    <span id="prePubTagsLen" class="font-mono">0 tags</span>
+                  </div>
+                  <input id="prePubTags" type="text" placeholder="vũ trụ, mặt trăng, thiên văn học, khoa học..."
+                    class="w-full px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100" />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                    <label for="prePubDesc">Mô tả video (nên ≥ 250 ký tự, có #hashtag hoặc 00:00 mục lục)</label>
+                    <span id="prePubDescLen" class="font-mono">0 ký tự</span>
+                  </div>
+                  <textarea id="prePubDesc" rows="3" placeholder="Dán nháp mô tả video vào đây..."
+                    class="w-full px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100"></textarea>
+                </div>
+              </div>
+              <div class="lg:col-span-5 p-3 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-2">
+                <div class="text-xs font-semibold text-slate-200">Kiểm tra 6 tiêu chí SEO</div>
+                <div id="prePubChecklist" class="space-y-1.5 text-[11px]"></div>
+              </div>
+            </div>
+          </div>
+
           <!-- Biểu đồ so sánh Thời lượng & Công thức tiêu đề -->
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div class="panel p-4 space-y-3">
@@ -1468,53 +1667,21 @@
             </div>
           </div>
 
-          <!-- 1. Phân loại Video Mới Tải Lên (< 7 ngày) vs Video >= 7 Ngày View Thấp + Nút Tối Ưu AI -->
-          <div class="panel p-5 space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-              <div>
-                <h3 class="text-base font-semibold text-slate-100">Phân Loại Video Trên Kênh &amp; Tối Ưu Trọn Gói Từng Video Bằng AI</h3>
-                <p class="text-xs text-slate-400 mt-0.5">
-                  Tách bạch video mới đăng chưa kịp có view (&lt; 7 ngày) và video đã đăng ≥ 7 ngày nhưng ít view để bấm nút tối ưu đúng chỗ từ Tiêu đề, Mô tả, Thẻ Tag đến Ảnh bìa.
-                </p>
+          <!-- Phân loại video theo tuổi đăng & hiệu suất + Chẩn đoán từng video -->
+          <div class="panel p-4 space-y-3">
+            <div>
+              <h3 class="text-sm font-semibold text-slate-100">Tình trạng từng video của kênh bạn</h3>
+              <p class="text-[11px] text-slate-400">
+                Video đăng dưới 7 ngày được xếp là <strong class="text-sky-300">Vừa đăng</strong> (chưa kết luận). Chỉ video đăng từ 28 ngày trở lên mà vẫn dưới 0.65x trung vị cùng định dạng mới bị coi là <strong class="text-rose-300">Hụt hơi thật sự</strong>.
+              </p>
+            </div>
+            <div id="myVideoStatusTabs" class="flex flex-wrap gap-1.5"></div>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div id="myVideoStatusList" class="lg:col-span-5 space-y-2 max-h-[640px] overflow-y-auto pr-1"></div>
+              <div id="myVideoDiagnosisPanel" class="lg:col-span-7 rounded-lg bg-[#0b101b] border border-[#1f2a40] p-4 min-h-[320px]">
+                <div class="text-xs text-slate-400">Chọn một video bên trái rồi bấm <strong>Phân tích &amp; gợi ý sửa</strong> để xem đánh giá tiêu đề, thumbnail, tag và 3 phương án sửa.</div>
               </div>
             </div>
-
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <!-- Cột trái: Video mới tải lên (< 7 ngày) -->
-              <div class="panel-elevated p-4 space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                  <div>
-                    <h4 class="text-sm font-semibold text-blue-400">Video Mới Tải Lên (&lt; 7 ngày)</h4>
-                    <p class="text-xs text-slate-400">Mới đăng chưa nhiều view — cần tối ưu sớm để kích đề xuất</p>
-                  </div>
-                  <span id="myNewUploadsCount" class="px-2 py-0.5 rounded-full text-xs font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30">0</span>
-                </div>
-                <div id="myNewUploadsList" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
-              </div>
-
-              <!-- Cột phải: Video đã tải lên >= 7 ngày view thấp -->
-              <div class="panel-elevated p-4 space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                  <div>
-                    <h4 class="text-sm font-semibold text-amber-400">Video Đã Đăng ≥ 7 Ngày View Thấp</h4>
-                    <p class="text-xs text-slate-400">Đã qua tuần đầu nhưng kẹt view — cần thay áo Mô tả, Tag &amp; Ảnh bìa</p>
-                  </div>
-                  <span id="myStaleLowCount" class="px-2 py-0.5 rounded-full text-xs font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30">0</span>
-                </div>
-                <div id="myStaleLowList" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
-              </div>
-            </div>
-
-            <!-- Khung kết quả Tối ưu AI cho video đang chọn (Mô tả, Tag, Ảnh bìa) -->
-            <div id="mySingleVideoOptBox" class="hidden p-4 rounded-lg bg-[var(--bg-input)] border border-blue-500/35 space-y-4"></div>
-
-            <!-- Top Video Đột Phá của kênh (để đối chiếu giữ phong độ) -->
-            <details class="pt-2 border-t border-[var(--border-subtle)]">
-              <summary class="text-xs font-semibold text-emerald-400 cursor-pointer select-none">
-                Xem Top Video Đột Phá của Kênh Bạn (Đang kéo kênh đi lên — nên nhân bản)
-              </summary>
-              <div id="myTopWinnersList" class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2"></div>
-            </details>
           </div>
 
           <!-- 2 (Cuối cùng). Cố vấn AI: Chiến lược Tối ưu & Lộ trình Phát triển Kênh -->

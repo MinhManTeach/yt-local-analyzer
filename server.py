@@ -3,8 +3,9 @@ import os
 import secrets
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import asynccontextmanager
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
@@ -36,6 +37,15 @@ app = FastAPI(
     version="2.0.0",
     lifespan=lifespan,
 )
+
+@app.middleware("http")
+async def disable_browser_cache(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.startswith("/static"):
+        response.headers["Cache-Control"] = "no-store, must-revalidate"
+    return response
+
 
 os.makedirs(STATIC_DIR, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -70,6 +80,12 @@ class SchedulerControlRequest(BaseModel):
 class KeywordInspectRequest(BaseModel):
     keyword: str
     max_results: int = 25
+    force_refresh: bool = False
+
+
+class RisingKeywordsRequest(BaseModel):
+    seed: str
+    max_candidates: int = 10
     force_refresh: bool = False
 
 
@@ -160,6 +176,18 @@ class OptimizeMyChannelRequest(BaseModel):
     force_refresh: bool = False
 
 
+class DiagnoseVideoRequest(BaseModel):
+    video_id: str
+    my_channel_id: Optional[str] = None
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+    force_refresh: bool = False
+
+
+class ListModelsRequest(BaseModel):
+    api_key: str = ""
+
+
 class AiDiscoverCompetitorsRequest(BaseModel):
     my_channel_id: Optional[str] = None
     api_key: str = ""
@@ -183,6 +211,32 @@ def _resolve_api_key(provided_key: str) -> str:
             detail="Vui lòng nhập Gemini API Key ở nút 'Cấu hình AI' góc trên bên phải.",
         )
     return key
+
+
+@app.post("/api/ai/models")
+def list_gemini_models(req: ListModelsRequest):
+    """Liệt kê toàn bộ model Gemini mà API key này gọi được (hỗ trợ generateContent)."""
+    from google import genai
+
+    api_key = _resolve_api_key(req.api_key)
+    try:
+        client = genai.Client(api_key=api_key)
+        items = []
+        for m in client.models.list():
+            actions = getattr(m, "supported_actions", None) or []
+            if actions and "generateContent" not in actions:
+                continue
+            name = (getattr(m, "name", "") or "").replace("models/", "")
+            if not name:
+                continue
+            items.append({
+                "name": name,
+                "display_name": getattr(m, "display_name", None) or name,
+            })
+        items.sort(key=lambda x: x["name"], reverse=True)
+        return {"ok": True, "models": items}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không lấy được danh sách model (kiểm tra API Key): {exc}") from exc
 
 
 # ─── Frontend Entrypoint ──────────────────────────────────────────────────────
@@ -393,6 +447,71 @@ def inspect_keyword(req: KeywordInspectRequest):
         return report
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi khi nghiên cứu từ khóa: {exc}") from exc
+
+
+# ─── Tìm Từ Khóa Đang Xu Hướng Tăng ──────────────────────────────────────────
+
+@app.get("/api/trends/recent")
+def list_recent_trend_scans():
+    return {"items": db.get_recent_trend_scans(limit=12)}
+
+
+def _scan_keyword_trend(keyword: str) -> Dict:
+    recent = scraper.search_youtube_with_dates(keyword, max_results=15, upload_filter="month")
+    relevance = scraper.search_youtube_with_dates(keyword, max_results=15)
+    previous = db.get_previous_trend_point(keyword)
+    item = analytics.score_keyword_trend(keyword, recent, relevance, previous)
+    item["_recent_videos"] = recent
+    return item
+
+
+@app.post("/api/trends/rising")
+def find_rising_keywords(req: RisingKeywordsRequest):
+    seed = req.seed.strip()
+    if not seed:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập chủ đề gốc cần tìm từ khóa đang lên.")
+
+    if not req.force_refresh:
+        cached = db.get_cached_trend_scan(seed)
+        if cached:
+            return cached
+
+    max_candidates = max(3, min(16, int(req.max_candidates)))
+    suggestions = scraper.fetch_youtube_autocomplete(seed, max_suggestions=max_candidates)
+    candidates = [seed] + [s for s in suggestions if s.strip().lower() != seed.lower()]
+    candidates = list(dict.fromkeys(c.strip() for c in candidates if c.strip()))[: max_candidates + 1]
+
+    results, failed = [], []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = {pool.submit(_scan_keyword_trend, kw): kw for kw in candidates}
+        for fut in as_completed(futures):
+            try:
+                results.append(fut.result())
+            except Exception:
+                failed.append(futures[fut])
+
+    if not results:
+        raise HTTPException(status_code=502, detail="Không quét được dữ liệu YouTube. Vui lòng thử lại sau.")
+
+    seed_item = next((r for r in results if r["keyword"].lower() == seed.lower()), None)
+    emerging = analytics.extract_emerging_terms(
+        seed,
+        seed_item["_recent_videos"] if seed_item else [],
+        exclude=candidates,
+    )
+    for r in results:
+        r.pop("_recent_videos", None)
+    results.sort(key=lambda r: r["trend_score"], reverse=True)
+
+    report = {
+        "seed": seed,
+        "keywords": results,
+        "emerging_terms": emerging,
+        "failed": failed,
+    }
+    report["scanned_at"] = db.save_trend_scan(seed, report)
+    report["from_cache"] = False
+    return report
 
 
 # ─── Gemini AI Coach & Thumbnail Vision API ───────────────────────────────────
@@ -988,6 +1107,47 @@ def ai_discover_competitors_for_my_channel(req: AiDiscoverCompetitorsRequest):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi khi AI tự tìm đối thủ: {exc}") from exc
+
+
+@app.post("/api/my-channel/video-diagnose")
+def diagnose_my_channel_video(req: DiagnoseVideoRequest):
+    video = db.get_my_channel_video(req.video_id)
+    if not video:
+        raise HTTPException(status_code=404, detail="Không tìm thấy video này trong dữ liệu kênh của bạn. Hãy đồng bộ lại video.")
+
+    if not req.force_refresh:
+        cached = db.get_my_video_diagnosis(req.video_id)
+        if cached:
+            return {"ok": True, **cached, "from_cache": True}
+
+    my_channel, comparison = _build_comparison_for_selected("ALL", my_channel_id=req.my_channel_id or video["channel_id"])
+    status_items = comparison.get("my_video_status", {}).get("items", [])
+    status_info = next((i for i in status_items if i["video_id"] == req.video_id), None)
+    if not status_info:
+        raise HTTPException(status_code=404, detail="Không tìm thấy thông tin hiệu suất của video.")
+
+    comp_titles = [v.get("title", "") for v in (comparison.get("comp_top_winners") or [])]
+    api_key = _resolve_api_key(req.api_key)
+    try:
+        result = ai_analyzer.diagnose_my_video(
+            api_key=api_key,
+            channel_title=my_channel.get("title", ""),
+            video=video,
+            status_info=status_info,
+            competitor_titles=comp_titles,
+            model_name=req.model_name,
+        )
+        db.save_my_video_diagnosis(req.video_id, result, req.model_name)
+        saved = db.get_my_video_diagnosis(req.video_id)
+        return {"ok": True, **saved, "from_cache": False}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi phân tích video: {exc}") from exc
+
+
+@app.get("/api/my-channel/video-diagnose/{video_id}")
+def get_cached_video_diagnosis(video_id: str):
+    cached = db.get_my_video_diagnosis(video_id)
+    return {"ok": True, "cached": cached}
 
 
 @app.post("/api/my-channel/optimize")

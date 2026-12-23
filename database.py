@@ -192,7 +192,29 @@ def init_db():
         )
     """)
 
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS keyword_trend_scans (
+            seed_norm TEXT PRIMARY KEY,
+            seed_display TEXT NOT NULL,
+            top_keyword TEXT,
+            top_score INTEGER,
+            payload_json TEXT NOT NULL,
+            scanned_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS keyword_trend_points (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            keyword_norm TEXT NOT NULL,
+            median_recent_vpd INTEGER NOT NULL,
+            trend_score INTEGER NOT NULL,
+            scanned_at TEXT NOT NULL
+        )
+    """)
+
     cur.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_video ON view_snapshots(video_id, scraped_at)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_trend_points_kw ON keyword_trend_points(keyword_norm, scanned_at)")
     conn.commit()
     conn.close()
 
@@ -2399,6 +2421,151 @@ def get_cached_channel_optimization(my_channel_id: str, competitor_scope: str) -
     cur = conn.cursor()
     cache_key = f"{my_channel_id}::{competitor_scope}"
     cur.execute("SELECT * FROM channel_optimizations WHERE cache_key = ?", (cache_key,))
+    row = cur.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+# ─── Chẩn đoán từng video của kênh tôi (cache) ───────────────────────────────
+
+def _ensure_video_diagnosis_table(cur):
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS my_video_diagnoses (
+            video_id TEXT PRIMARY KEY,
+            payload_json TEXT NOT NULL,
+            model_name TEXT,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+
+def get_my_channel_video(video_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM my_channel_videos WHERE video_id = ?", (video_id,))
+    row = cur.fetchone()
+    conn.close()
+    if not row:
+        return None
+    data = dict(row)
+    data["tags"] = json.loads(data.get("tags_json") or "[]")
+    return data
+
+
+def get_my_video_diagnosis(video_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    _ensure_video_diagnosis_table(cur)
+    cur.execute("SELECT payload_json, model_name, created_at FROM my_video_diagnoses WHERE video_id = ?", (video_id,))
+    row = cur.fetchone()
+    conn.close()
+    if not row:
+        return None
+    return {
+        "diagnosis": json.loads(row["payload_json"]),
+        "model_name": row["model_name"],
+        "created_at": row["created_at"],
+    }
+
+
+def save_my_video_diagnosis(video_id: str, payload: Dict, model_name: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    _ensure_video_diagnosis_table(cur)
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO my_video_diagnoses (video_id, payload_json, model_name, created_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(video_id) DO UPDATE SET
+            payload_json = excluded.payload_json,
+            model_name = excluded.model_name,
+            created_at = excluded.created_at
+    """, (video_id, json.dumps(payload, ensure_ascii=False), model_name, now))
+    conn.commit()
+    conn.close()
+
+
+# ─── Từ Khóa Đang Xu Hướng Tăng ──────────────────────────────────────────────
+
+def save_trend_scan(seed_display: str, report: Dict) -> str:
+    conn = get_connection()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    top = (report.get("keywords") or [{}])[0]
+    cur.execute("""
+        INSERT INTO keyword_trend_scans (seed_norm, seed_display, top_keyword, top_score, payload_json, scanned_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(seed_norm) DO UPDATE SET
+            seed_display = excluded.seed_display,
+            top_keyword = excluded.top_keyword,
+            top_score = excluded.top_score,
+            payload_json = excluded.payload_json,
+            scanned_at = excluded.scanned_at
+    """, (
+        seed_display.strip().lower(),
+        seed_display.strip(),
+        top.get("keyword"),
+        int(top.get("trend_score") or 0),
+        json.dumps(report, ensure_ascii=False),
+        now,
+    ))
+    cur.executemany(
+        "INSERT INTO keyword_trend_points (keyword_norm, median_recent_vpd, trend_score, scanned_at) VALUES (?, ?, ?, ?)",
+        [
+            (k["keyword"].strip().lower(), int(k["median_recent_vpd"]), int(k["trend_score"]), now)
+            for k in report.get("keywords", [])
+        ],
+    )
+    conn.commit()
+    conn.close()
+    return now
+
+
+def get_cached_trend_scan(seed: str, max_age_hours: float = 6.0) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT payload_json, scanned_at FROM keyword_trend_scans WHERE seed_norm = ?", (seed.strip().lower(),))
+    row = cur.fetchone()
+    conn.close()
+    if not row:
+        return None
+    scanned_at = datetime.fromisoformat(row["scanned_at"])
+    if (datetime.now(timezone.utc) - scanned_at).total_seconds() > max_age_hours * 3600:
+        return None
+    data = json.loads(row["payload_json"])
+    data["scanned_at"] = row["scanned_at"]
+    data["from_cache"] = True
+    return data
+
+
+def get_recent_trend_scans(limit: int = 12) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT seed_display, top_keyword, top_score, scanned_at
+        FROM keyword_trend_scans
+        ORDER BY scanned_at DESC
+        LIMIT ?
+    """, (limit,))
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_previous_trend_point(keyword: str, min_age_hours: float = 20.0) -> Optional[Dict]:
+    """Lần quét gần nhất (cách đây ít nhất min_age_hours) của 1 từ khóa — để đo % tăng/giảm thật theo thời gian."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cutoff = datetime.fromtimestamp(
+        datetime.now(timezone.utc).timestamp() - min_age_hours * 3600, tz=timezone.utc
+    ).isoformat()
+    cur.execute("""
+        SELECT median_recent_vpd, trend_score, scanned_at
+        FROM keyword_trend_points
+        WHERE keyword_norm = ? AND scanned_at <= ?
+        ORDER BY scanned_at DESC
+        LIMIT 1
+    """, (keyword.strip().lower(), cutoff))
     row = cur.fetchone()
     conn.close()
     return dict(row) if row else None
