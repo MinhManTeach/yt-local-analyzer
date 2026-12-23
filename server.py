@@ -1558,6 +1558,16 @@ def rollback_youtube_video_metadata(req: RollbackVideoRequest):
         raise HTTPException(status_code=400, detail=_friendly_youtube_write_error(exc)) from exc
 
 
+@app.post("/api/ai/image-models")
+def list_available_image_models_endpoint(req: ListModelsRequest):
+    api_key = _resolve_api_key(req.api_key)
+    try:
+        items = ai_analyzer.list_available_image_models(api_key)
+        return {"ok": True, "models": items}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không lấy được danh sách model tạo ảnh: {exc}") from exc
+
+
 @app.post("/api/my-channel/video-generate-thumbnail")
 def generate_ai_thumbnail_endpoint(req: GenerateThumbnailRequest):
     api_key = _resolve_api_key(req.api_key)

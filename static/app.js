@@ -3660,6 +3660,24 @@
       generateAiThumbnailForVideo(videoId, $("ytEditTitle")?.value || video.title || "");
     });
 
+    // Tự nạp danh sách model tạo ảnh THẬT mà API Key đang hỗ trợ
+    if (getStoredApiKey() || state.hasEnvApiKey) {
+      apiFetch("/api/ai/image-models", {
+        method: "POST",
+        body: JSON.stringify({ api_key: getStoredApiKey() }),
+      })
+        .then((res) => {
+          const sel = $("ytThumbModelSelect");
+          if (!sel || !Array.isArray(res.models) || !res.models.length) return;
+          const prev = sel.value;
+          sel.innerHTML =
+            `<option value="">Tự động (Tốt nhất trên API Key: ${esc(res.models[0].id)})</option>` +
+            res.models.map((m) => `<option value="${esc(m.id)}">${esc(m.name)} (${esc(m.id)})</option>`).join("");
+          if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+        })
+        .catch(() => {});
+    }
+
     $("ytThumbFileInput")?.addEventListener("change", (e) => {
       const file = e.target.files?.[0];
       if (!file) return;

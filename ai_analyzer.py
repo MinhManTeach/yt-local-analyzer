@@ -1067,6 +1067,48 @@ Rules:
     )
 
 
+def list_available_image_models(api_key: str) -> List[Dict]:
+    """Lấy danh sách các model tạo ảnh THẬT mà API Key này đang hỗ trợ từ Google AI API."""
+    client = genai.Client(api_key=api_key)
+    found: List[Dict] = []
+    for m in client.models.list():
+        raw_name = (getattr(m, "name", "") or "").replace("models/", "").strip()
+        low = raw_name.lower()
+        if not raw_name:
+            continue
+        if ("imagen" not in low) and ("image" not in low):
+            continue
+        if "embedding" in low or "veo" in low:
+            continue
+        display = getattr(m, "display_name", None) or raw_name
+        kind = "imagen" if "imagen" in low else "gemini"
+        found.append({"id": raw_name, "name": display, "kind": kind})
+
+    def _rank_key(item: Dict):
+        low = item["id"].lower()
+        score = 0
+        if "imagen-4" in low and "ultra" in low:
+            score += 100
+        elif "imagen-4" in low and "fast" not in low:
+            score += 90
+        elif "gemini-3" in low and "pro" in low:
+            score += 85
+        elif "gemini-3" in low:
+            score += 80
+        elif "imagen-4" in low:
+            score += 75
+        elif "imagen-3" in low:
+            score += 65
+        elif "gemini-2.5" in low:
+            score += 55
+        else:
+            score += 40
+        return (score, item["id"])
+
+    found.sort(key=_rank_key, reverse=True)
+    return found
+
+
 def generate_ai_thumbnail(
     api_key: str,
     title: str,
@@ -1077,6 +1119,7 @@ def generate_ai_thumbnail(
 ) -> Tuple[bytes, str, str, str]:
     """
     Sinh ảnh bìa YouTube (16:9 cho Video dài hoặc 9:16 cho Shorts).
+    Tự dò các model tạo ảnh thật có trên API Key để luôn dùng bản mới & nét nhất.
     Trả về (image_bytes, mime_type, model_used, fallback_note).
     """
     ar = "9:16" if str(aspect_ratio).strip() == "9:16" else "16:9"
@@ -1089,17 +1132,31 @@ def generate_ai_thumbnail(
         aspect_ratio=ar,
     )
 
-    gemini_img_models = []
-    if preferred_model and "imagen" not in preferred_model.lower():
-        gemini_img_models.append(preferred_model)
-    for m in (
-        "gemini-3-pro-image-preview",
-        "gemini-3.1-flash-image-preview",
-        "gemini-2.5-flash-image",
-        "gemini-2.0-flash-exp-image-generation",
+    # Xây danh sách thứ tự thử dựa trên model THẬT có trên API Key
+    ordered_candidates: List[Tuple[str, str]] = []  # (model_id, "imagen"|"gemini")
+    if preferred_model:
+        ordered_candidates.append(
+            (preferred_model, "imagen" if "imagen" in preferred_model.lower() else "gemini")
+        )
+
+    try:
+        live_models = list_available_image_models(api_key)
+        for item in live_models:
+            pair = (item["id"], item["kind"])
+            if pair not in ordered_candidates:
+                ordered_candidates.append(pair)
+    except Exception:
+        pass
+
+    # Fallback tĩnh phòng khi list() bị giới hạn
+    for mid, kind in (
+        ("imagen-4.0-ultra-generate-001", "imagen"),
+        ("imagen-4.0-generate-001", "imagen"),
+        ("imagen-3.0-generate-002", "imagen"),
+        ("gemini-2.5-flash-image", "gemini"),
     ):
-        if m not in gemini_img_models:
-            gemini_img_models.append(m)
+        if (mid, kind) not in ordered_candidates:
+            ordered_candidates.append((mid, kind))
 
     def _fit_youtube_limit(raw_bytes: bytes, mime_type: str) -> Tuple[bytes, str]:
         if len(raw_bytes) <= int(1.9 * 1024 * 1024):
@@ -1121,18 +1178,32 @@ def generate_ai_thumbnail(
 
     last_err = None
     skipped: List[str] = []
-    run_imagen_first = bool(preferred_model and "imagen" in preferred_model.lower())
 
     def _format_skip_note(used_mdl: str) -> str:
         if not skipped:
             return ""
         joined = " | ".join(skipped[:2])
-        return f"Đã tự chuyển sang {used_mdl} do model mới hơn không chạy được trên API Key này ({joined})."
+        return f"Đã tự chuyển sang {used_mdl} (model xếp trên không chạy được trên API Key này: {joined})."
 
-    def _try_gemini_models():
-        nonlocal last_err
-        for mdl in gemini_img_models:
-            try:
+    for mdl, kind in ordered_candidates:
+        try:
+            if kind == "imagen":
+                resp = client.models.generate_images(
+                    model=mdl,
+                    prompt=prompt,
+                    config=types.GenerateImagesConfig(
+                        number_of_images=1,
+                        aspect_ratio=ar,
+                        output_mime_type="image/jpeg",
+                    ),
+                )
+                gen_imgs = getattr(resp, "generated_images", None) or []
+                if gen_imgs and getattr(gen_imgs[0], "image", None):
+                    img_bytes = getattr(gen_imgs[0].image, "image_bytes", None)
+                    if img_bytes:
+                        img_bytes, mime = _fit_youtube_limit(img_bytes, "image/jpeg")
+                        return img_bytes, mime, mdl, _format_skip_note(mdl)
+            else:
                 cfg_kwargs = {"response_modalities": ["IMAGE"]}
                 if hasattr(types, "ImageConfig"):
                     cfg_kwargs["image_config"] = types.ImageConfig(aspect_ratio=ar)
@@ -1152,48 +1223,10 @@ def generate_ai_thumbnail(
                             mime = getattr(inline, "mime_type", None) or "image/png"
                             raw, mime = _fit_youtube_limit(raw, mime)
                             return raw, mime, mdl, _format_skip_note(mdl)
-            except Exception as exc:
-                last_err = exc
-                short_err = str(exc).split("\n")[0][:90]
-                skipped.append(f"{mdl}: {short_err}")
-        return None
-
-    def _try_imagen_models():
-        nonlocal last_err
-        imagen_models = []
-        if preferred_model and "imagen" in preferred_model.lower():
-            imagen_models.append(preferred_model)
-        for m in ("imagen-4.0-ultra-generate-001", "imagen-4.0-generate-001", "imagen-3.0-generate-002"):
-            if m not in imagen_models:
-                imagen_models.append(m)
-        for mdl in imagen_models:
-            try:
-                resp = client.models.generate_images(
-                    model=mdl,
-                    prompt=prompt,
-                    config=types.GenerateImagesConfig(
-                        number_of_images=1,
-                        aspect_ratio=ar,
-                        output_mime_type="image/jpeg",
-                    ),
-                )
-                gen_imgs = getattr(resp, "generated_images", None) or []
-                if gen_imgs and getattr(gen_imgs[0], "image", None):
-                    img_obj = gen_imgs[0].image
-                    img_bytes = getattr(img_obj, "image_bytes", None)
-                    if img_bytes:
-                        img_bytes, mime = _fit_youtube_limit(img_bytes, "image/jpeg")
-                        return img_bytes, mime, mdl, _format_skip_note(mdl)
-            except Exception as exc:
-                last_err = exc
-                short_err = str(exc).split("\n")[0][:90]
-                skipped.append(f"{mdl}: {short_err}")
-        return None
-
-    for runner in ((_try_imagen_models, _try_gemini_models) if run_imagen_first else (_try_gemini_models, _try_imagen_models)):
-        res = runner()
-        if res:
-            return res
+        except Exception as exc:
+            last_err = exc
+            short_err = str(exc).split("\n")[0][:90]
+            skipped.append(f"{mdl}: {short_err}")
 
     raise RuntimeError(
         f"Không thể tạo ảnh bìa bằng AI (API Key có thể chưa hỗ trợ model tạo ảnh hoặc hết hạn mức): {last_err}"
