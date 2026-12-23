@@ -1,7 +1,8 @@
+import json
 import math
 import re
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Dict
 import pandas as pd
 import numpy as np
@@ -294,6 +295,150 @@ def build_keyword_inspector_report(
         "top_channels": top_channels,
         "videos": search_videos,
     }
+
+
+# ─── Tìm Từ Khóa Đang Xu Hướng Tăng ──────────────────────────────────────────
+
+def _clamp(val: float, lo: float = 0.0, hi: float = 100.0) -> float:
+    return max(lo, min(hi, val))
+
+
+def _views_per_day(video: Dict, now_ts: float, min_age_days: float = 0.5) -> float:
+    ts = video.get("timestamp")
+    if not ts:
+        return 0.0
+    age_days = max(min_age_days, (now_ts - float(ts)) / 86400.0)
+    return float(video.get("views") or 0) / age_days
+
+
+def score_keyword_trend(
+    keyword: str,
+    recent_videos: List[Dict],
+    relevance_videos: List[Dict],
+    previous_point: Dict = None,
+) -> Dict:
+    """
+    Chấm điểm "đang lên" cho 1 từ khóa (0-100) từ 2 lần quét YouTube Search:
+    - recent_videos: video đăng trong 30 ngày (bộ lọc "Tháng này")
+    - relevance_videos: kết quả mặc định (liên quan nhất)
+    Tín hiệu:
+      1. Tốc độ view/ngày của video mới (trung vị)  → khán giả đang xem chủ đề này nhiều
+      2. Đà tăng = view/ngày video mới ÷ view/ngày video cũ trên trang đầu → nhu cầu đang tăng so với trước
+      3. Tỷ lệ video mới chen lên trang đầu → YouTube đang ưu tiên nội dung mới
+      4. (Nếu đã quét trước đó) % thay đổi tốc độ view/ngày so với lần quét trước
+    """
+    now_ts = datetime.now(timezone.utc).timestamp()
+    kw = keyword.strip()
+
+    recent_vpd = [_views_per_day(v, now_ts) for v in recent_videos if v.get("timestamp")]
+    old_vpd = [
+        _views_per_day(v, now_ts, min_age_days=1.0)
+        for v in relevance_videos
+        if v.get("timestamp") and (now_ts - float(v["timestamp"])) > 30 * 86400
+    ]
+    dated_rel = [v for v in relevance_videos if v.get("timestamp")]
+    fresh_in_top = sum(1 for v in dated_rel if (now_ts - float(v["timestamp"])) <= 30 * 86400)
+    fresh_share = (fresh_in_top / len(dated_rel)) if dated_rel else 0.0
+
+    median_recent_vpd = float(np.median(recent_vpd)) if recent_vpd else 0.0
+    median_old_vpd = float(np.median(old_vpd)) if old_vpd else 0.0
+    if median_old_vpd > 0:
+        momentum = median_recent_vpd / median_old_vpd
+    else:
+        momentum = 4.0 if median_recent_vpd > 0 else 0.0  # Trang đầu toàn video mới = chủ đề mới nổi
+
+    # Điểm thành phần (0-100)
+    # ~10 view/ngày → 0đ, ~300 → 42đ, ~3K → 71đ, ~30K+ → 100đ
+    vpd_score = _clamp((math.log10(median_recent_vpd + 1) - 1.0) / 3.5 * 100.0)
+    # Đà tăng x1 → 40đ, x2 → 60đ, x4 → 80đ, x8+ → 100đ
+    momentum_score = _clamp(40.0 + 20.0 * math.log2(momentum)) if momentum > 0 else 0.0
+    fresh_score = fresh_share * 100.0
+    # Nguồn cung: quá ít video mới = chưa ai làm (cơ hội) nhưng cũng có thể là chủ đề chết → chỉ phạt khi gần như không có
+    supply_penalty = 15.0 if len(recent_videos) <= 1 else 0.0
+
+    growth_pct = None
+    growth_bonus = 0.0
+    if previous_point and previous_point.get("median_recent_vpd", 0) > 0:
+        growth_pct = (median_recent_vpd - previous_point["median_recent_vpd"]) / previous_point["median_recent_vpd"] * 100.0
+        growth_bonus = _clamp(growth_pct / 10.0, -10.0, 10.0)
+
+    trend_score = 0.45 * vpd_score + 0.35 * momentum_score + 0.20 * fresh_score - supply_penalty + growth_bonus
+    trend_score = int(round(_clamp(trend_score, 1, 99)))
+
+    if trend_score >= 70:
+        level, label = "explosive", "Bùng nổ"
+    elif trend_score >= 55:
+        level, label = "rising", "Đang tăng"
+    elif trend_score >= 40:
+        level, label = "stable", "Ổn định"
+    else:
+        level, label = "cooling", "Hạ nhiệt"
+
+    hot_videos = sorted(
+        ({**v, "views_per_day": int(round(_views_per_day(v, now_ts)))} for v in recent_videos if v.get("timestamp")),
+        key=lambda x: x["views_per_day"],
+        reverse=True,
+    )[:3]
+    for hv in hot_videos:
+        hv["age_days"] = max(0, int((now_ts - float(hv["timestamp"])) // 86400))
+
+    return {
+        "keyword": kw,
+        "trend_score": trend_score,
+        "trend_level": level,
+        "trend_label": label,
+        "median_recent_vpd": int(round(median_recent_vpd)),
+        "median_old_vpd": int(round(median_old_vpd)),
+        "momentum": round(momentum, 2),
+        "fresh_share": int(round(fresh_share * 100)),
+        "recent_video_count": len(recent_videos),
+        "growth_pct": round(growth_pct, 1) if growth_pct is not None else None,
+        "previous_scanned_at": previous_point.get("scanned_at") if previous_point else None,
+        "components": {
+            "velocity": int(round(vpd_score)),
+            "momentum": int(round(momentum_score)),
+            "freshness": int(round(fresh_score)),
+        },
+        "hot_videos": hot_videos,
+    }
+
+
+EMERGING_FILLER_BIGRAMS = {
+    "thật sự", "thực sự", "toàn bộ", "vì sao", "tại sao", "như thế", "thế nào",
+    "đến mức", "mức nào", "là gì", "bạn có", "có thể", "không thể", "full hd", "official video",
+}
+
+
+def extract_emerging_terms(seed: str, recent_videos: List[Dict], exclude: List[str], top_n: int = 10) -> List[Dict]:
+    """Cụm 2 từ lặp lại nhiều trong tiêu đề video MỚI (30 ngày) của chủ đề gốc — chủ đề con đang nổi."""
+    seed_tokens = set(re.findall(r"\b[\wÀ-ỹ]{2,}\b", seed.lower()))
+    excluded = {e.strip().lower() for e in exclude}
+    now_ts = datetime.now(timezone.utc).timestamp()
+    stats = defaultdict(lambda: {"count": 0, "vpd_sum": 0.0, "channels": set()})
+
+    for v in recent_videos:
+        tokens = [
+            t for t in re.findall(r"\b[\wÀ-ỹ]{2,}\b", v["title"].lower())
+            if t not in STOPWORDS and not t.isdigit()
+        ]
+        seen = set()
+        for i in range(len(tokens) - 1):
+            if tokens[i] in seed_tokens or tokens[i + 1] in seed_tokens:
+                continue
+            bg = f"{tokens[i]} {tokens[i + 1]}"
+            if bg in seen or bg in excluded or bg in EMERGING_FILLER_BIGRAMS:
+                continue
+            seen.add(bg)
+            stats[bg]["count"] += 1
+            stats[bg]["vpd_sum"] += _views_per_day(v, now_ts)
+            stats[bg]["channels"].add(v.get("channel_name") or "")
+
+    terms = [
+        {"term": t, "count": s["count"], "avg_views_per_day": int(round(s["vpd_sum"] / s["count"]))}
+        for t, s in stats.items() if s["count"] >= 2 and len(s["channels"]) >= 2
+    ]
+    terms.sort(key=lambda x: (x["count"], x["avg_views_per_day"]), reverse=True)
+    return terms[:top_n]
 
 
 def build_video_seo_scorecard(meta: Dict) -> Dict:
@@ -688,6 +833,320 @@ def build_channel_audit_report(df: pd.DataFrame) -> Dict:
     }
 
 
+def classify_my_videos(my_raw_videos: List[Dict]) -> Dict:
+    """
+    Phân loại video của kênh theo TUỔI ĐĂNG + HIỆU SUẤT so với mức trung vị cùng định dạng (Shorts / Video dài):
+    - new      : đăng < 7 ngày  -> chưa đủ dữ liệu, KHÔNG kết luận hụt hơi
+    - watching : 7-27 ngày     -> đang theo dõi, còn cơ hội lên view
+    - winner   : view >= 1.5x trung vị (đã qua 7 ngày)
+    - flop     : đăng >= 28 ngày mà view < 0.65x trung vị -> hụt hơi thật sự
+    - normal   : đăng >= 28 ngày, hiệu suất bình thường
+    """
+    NEW_DAYS = 7
+    MATURE_DAYS = 28
+    today = datetime.now(timezone.utc).date()
+
+    items: List[Dict] = []
+    for v in my_raw_videos:
+        raw_date = str(v.get("upload_date") or "")
+        age_days = None
+        if len(raw_date) == 8 and raw_date.isdigit():
+            try:
+                d = datetime.strptime(raw_date, "%Y%m%d").date()
+                age_days = max(0, (today - d).days)
+            except ValueError:
+                age_days = None
+        dur = v.get("duration")
+        fmt = "short" if (dur is not None and dur <= 61) else "long"
+        items.append({
+            "video_id": v.get("video_id"),
+            "title": v.get("title") or "",
+            "url": v.get("url"),
+            "thumbnail": v.get("thumbnail"),
+            "views": int(v.get("view_count") or 0),
+            "likes": int(v.get("like_count") or 0),
+            "comments": int(v.get("comment_count") or 0),
+            "upload_date": raw_date,
+            "age_days": age_days,
+            "duration_min": round(dur / 60, 1) if dur else None,
+            "format": fmt,
+        })
+
+    def _median(vals: List[int]) -> float:
+        return float(np.median(vals)) if vals else 0.0
+
+    overall_mature = [i["views"] for i in items if i["age_days"] is not None and i["age_days"] >= MATURE_DAYS]
+    overall_all = [i["views"] for i in items]
+    baselines: Dict[str, float] = {}
+    for fmt in ("short", "long"):
+        mature = [i["views"] for i in items if i["format"] == fmt and i["age_days"] is not None and i["age_days"] >= MATURE_DAYS]
+        same_fmt = [i["views"] for i in items if i["format"] == fmt]
+        if len(mature) >= 3:
+            baselines[fmt] = _median(mature)
+        elif len(same_fmt) >= 3:
+            baselines[fmt] = _median(same_fmt)
+        elif overall_mature:
+            baselines[fmt] = _median(overall_mature)
+        else:
+            baselines[fmt] = _median(overall_all)
+
+    labels = {
+        "new": "Vừa đăng",
+        "watching": "Đang theo dõi",
+        "winner": "Đột phá",
+        "flop": "Hụt hơi thật sự",
+        "normal": "Bình thường",
+    }
+    for it in items:
+        base = baselines.get(it["format"], 0.0)
+        ratio = round(it["views"] / base, 2) if base > 0 else 0.0
+        age = it["age_days"]
+        it["baseline_views"] = int(round(base))
+        it["ratio"] = ratio
+        fmt_name = "Shorts" if it["format"] == "short" else "video dài"
+
+        if age is None:
+            status, reason = "watching", "Không rõ ngày đăng, đang theo dõi."
+        elif age < NEW_DAYS:
+            status = "new"
+            reason = f"Mới đăng {age} ngày, chưa đủ thời gian để YouTube thử nghiệm đề xuất. Chưa nên kết luận."
+        elif ratio >= 1.5:
+            status = "winner"
+            reason = f"{ratio}x so với trung vị {fmt_name} của kênh ({age} ngày tuổi)."
+        elif age < MATURE_DAYS:
+            status = "watching"
+            reason = f"Đăng {age} ngày, đang ở {ratio}x trung vị {fmt_name}. Theo dõi thêm tới ngày {MATURE_DAYS}."
+        elif ratio < 0.65:
+            status = "flop"
+            reason = f"Đăng {age} ngày nhưng chỉ đạt {ratio}x trung vị {fmt_name} ({it['views']:,} so với ~{int(round(base)):,}). Đã đủ lâu để kết luận."
+        else:
+            status = "normal"
+            reason = f"Đăng {age} ngày, hiệu suất {ratio}x trung vị {fmt_name}."
+        it["status"] = status
+        it["status_label"] = labels[status]
+        it["status_reason"] = reason
+
+    items.sort(key=lambda x: x["upload_date"] or "", reverse=True)
+    counts = {k: sum(1 for i in items if i["status"] == k) for k in labels}
+    return {"items": items, "counts": counts, "thresholds": {"new_days": NEW_DAYS, "mature_days": MATURE_DAYS}}
+
+
+def score_video_seo_basic(video: Dict) -> Dict:
+    """Chấm điểm SEO nhanh (0-100) cho 1 video của chính kênh từ dữ liệu đã đồng bộ (không cần scrape)."""
+    title = str(video.get("title") or "")
+    desc = str(video.get("description") or "")
+    tags = video.get("tags")
+    if tags is None:
+        try:
+            tags = json.loads(video.get("tags_json") or "[]")
+        except Exception:
+            tags = []
+    tags = [str(t).strip() for t in (tags or []) if str(t).strip()]
+
+    score = 0
+    issues: List[str] = []
+
+    tl = len(title)
+    if 30 <= tl <= 70:
+        score += 20
+    elif 20 <= tl < 30 or 70 < tl <= 80:
+        score += 10
+        issues.append(f"Tiêu đề {tl} ký tự, lý tưởng là 30–70.")
+    else:
+        issues.append(f"Tiêu đề {tl} ký tự, quá {'ngắn' if tl < 20 else 'dài'} (lý tưởng 30–70).")
+
+    n_tags = len(tags)
+    if n_tags >= 8:
+        score += 25
+    elif n_tags >= 4:
+        score += 15
+        issues.append(f"Chỉ có {n_tags} tag, nên có từ 8 tag trở lên.")
+    elif n_tags >= 1:
+        score += 8
+        issues.append(f"Chỉ có {n_tags} tag, quá ít.")
+    else:
+        issues.append("Chưa gắn tag nào.")
+
+    dl = len(desc.strip())
+    if dl >= 250:
+        score += 20
+    elif dl >= 100:
+        score += 10
+        issues.append(f"Mô tả chỉ {dl} ký tự, nên từ 250 trở lên.")
+    else:
+        issues.append("Mô tả trống hoặc quá ngắn.")
+
+    title_low = title.lower()
+    tag_tokens = {w for t in tags for w in re.findall(r"\w+", t.lower()) if len(w) >= 3}
+    if any(w in title_low for w in tag_tokens):
+        score += 15
+    elif tags:
+        issues.append("Tiêu đề không chứa từ khóa nào trong tag.")
+    else:
+        issues.append("Không có tag để đối chiếu từ khóa trong tiêu đề.")
+
+    if re.search(r"https?://|#\w+|\b\d{1,2}:\d{2}\b", desc):
+        score += 10
+    else:
+        issues.append("Mô tả chưa có link, hashtag hay mục lục thời gian.")
+
+    if re.search(r"\d|\?", title):
+        score += 10
+    else:
+        issues.append("Tiêu đề chưa có con số hoặc câu hỏi gây tò mò.")
+
+    return {"seo_score": int(score), "seo_issues": issues, "tag_count": n_tags}
+
+
+def build_my_channel_health(my_raw_videos: List[Dict], video_status: Dict) -> Dict:
+    """
+    Sức khỏe kênh kiểu vidIQ Channel Audit: điểm tổng 0-100 từ 4 trụ cột
+    (Nhịp đăng, SEO video, Tương tác, Hiệu suất) + lịch đăng tốt nhất + việc cần làm.
+    """
+    items = video_status.get("items", [])
+    today = datetime.now(timezone.utc).date()
+    if not my_raw_videos:
+        return {"has_data": False}
+
+    raw_by_id = {v.get("video_id"): v for v in my_raw_videos}
+
+    # 1) Nhịp đăng: 8 tuần gần nhất
+    dates = []
+    for it in items:
+        ud = it.get("upload_date") or ""
+        if len(ud) == 8 and ud.isdigit():
+            try:
+                dates.append(datetime.strptime(ud, "%Y%m%d").date())
+            except ValueError:
+                pass
+    dates.sort()
+    week_counts = []
+    for w in range(7, -1, -1):
+        end = today - timedelta(days=7 * w)
+        start = end - timedelta(days=6)
+        week_counts.append({
+            "label": f"{start.strftime('%d/%m')}–{end.strftime('%d/%m')}",
+            "count": sum(1 for d in dates if start <= d <= end),
+        })
+    active_weeks = sum(1 for w in week_counts if w["count"] > 0)
+    avg_per_week = round(sum(w["count"] for w in week_counts) / 8.0, 1)
+    days_since_last = (today - dates[-1]).days if dates else None
+    cadence_score = int(round(active_weeks / 8.0 * 100))
+    if days_since_last is not None and days_since_last > 14:
+        cadence_score = max(0, cadence_score - 20)
+
+    # 2) SEO từng video
+    seo_rows = []
+    for it in items:
+        raw = raw_by_id.get(it["video_id"], {})
+        s = score_video_seo_basic({
+            "title": it["title"],
+            "description": raw.get("description"),
+            "tags_json": raw.get("tags_json"),
+        })
+        seo_rows.append({
+            "video_id": it["video_id"],
+            "title": it["title"],
+            "thumbnail": it["thumbnail"],
+            "views": it["views"],
+            "age_days": it["age_days"],
+            "status": it["status"],
+            **s,
+        })
+    avg_seo = int(round(sum(r["seo_score"] for r in seo_rows) / len(seo_rows))) if seo_rows else 0
+    seo_rows_sorted = sorted(seo_rows, key=lambda r: r["seo_score"])
+
+    # 3) Tương tác
+    tot_views = sum(i["views"] for i in items)
+    tot_eng = sum(i["likes"] + i["comments"] for i in items)
+    eng_rate = round(tot_eng / tot_views * 100.0, 2) if tot_views > 0 else 0.0
+    engagement_score = int(min(100, round(eng_rate / 4.0 * 100)))
+
+    # 4) Hiệu suất (chỉ tính video đã qua giai đoạn 'Vừa đăng')
+    judged = [i for i in items if i["status"] != "new"]
+    n_j = max(1, len(judged))
+    winner_pct = round(sum(1 for i in judged if i["status"] == "winner") / n_j * 100.0, 1)
+    flop_pct = round(sum(1 for i in judged if i["status"] == "flop") / n_j * 100.0, 1)
+    performance_score = int(max(0, min(100, round(100 - 1.2 * flop_pct + 0.5 * winner_pct))))
+
+    health = int(round(cadence_score * 0.25 + avg_seo * 0.30 + engagement_score * 0.20 + performance_score * 0.25))
+
+    # 5) Ngày đăng hiệu quả nhất trong tuần (so theo tỷ lệ với trung vị, bỏ video vừa đăng)
+    wd_names = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"]
+    wd_bucket: Dict[int, List[float]] = {i: [] for i in range(7)}
+    for it in judged:
+        ud = it.get("upload_date") or ""
+        if len(ud) == 8 and ud.isdigit():
+            try:
+                wd = datetime.strptime(ud, "%Y%m%d").weekday()
+                wd_bucket[wd].append(it["ratio"])
+            except ValueError:
+                pass
+    weekday_stats = []
+    for i in range(7):
+        vals = wd_bucket[i]
+        weekday_stats.append({
+            "weekday": wd_names[i],
+            "count": len(vals),
+            "avg_ratio": round(float(np.mean(vals)), 2) if vals else 0.0,
+        })
+    eligible = [w for w in weekday_stats if w["count"] >= 2]
+    best_day = max(eligible, key=lambda w: w["avg_ratio"]) if eligible else None
+
+    # 6) Việc cần làm
+    actions: List[Dict] = []
+    if days_since_last is not None and days_since_last >= 10:
+        actions.append({"priority": "high", "title": f"Đã {days_since_last} ngày chưa đăng video mới",
+                        "detail": "Kênh im lặng lâu sẽ làm YouTube giảm đề xuất. Đăng lại đều đặn dù là Shorts."})
+    if avg_per_week < 1:
+        actions.append({"priority": "high", "title": f"Nhịp đăng thấp ({avg_per_week} video/tuần)",
+                        "detail": f"Chỉ {active_weeks}/8 tuần gần nhất có video. Đặt mục tiêu tối thiểu 1 video/tuần."})
+    no_tag = [r for r in seo_rows if r["tag_count"] == 0]
+    if no_tag:
+        actions.append({"priority": "high", "title": f"{len(no_tag)} video chưa có tag",
+                        "detail": "Thêm 8–15 tag sát chủ đề cho các video: " + "; ".join(r["title"][:40] for r in no_tag[:3])})
+    low_seo = [r for r in seo_rows_sorted if r["seo_score"] < 60 and r["tag_count"] > 0]
+    if low_seo:
+        actions.append({"priority": "medium", "title": f"{len(low_seo)} video có điểm SEO dưới 60",
+                        "detail": "Ưu tiên sửa mô tả và tiêu đề: " + "; ".join(r["title"][:40] for r in low_seo[:3])})
+    flops = [i for i in items if i["status"] == "flop"]
+    if flops:
+        actions.append({"priority": "medium", "title": f"{len(flops)} video hụt hơi thật sự",
+                        "detail": "Mở mục Tình trạng từng video, bấm Phân tích & gợi ý sửa để đổi tiêu đề và ảnh bìa."})
+    if eng_rate < 2.0 and tot_views > 0:
+        actions.append({"priority": "medium", "title": f"Tương tác thấp ({eng_rate}%)",
+                        "detail": "Thêm câu hỏi kêu gọi bình luận ở cuối video và ghim một bình luận mới."})
+    if best_day:
+        actions.append({"priority": "low", "title": f"Ngày đăng hiệu quả nhất: {best_day['weekday']}",
+                        "detail": f"Video đăng vào {best_day['weekday']} đạt trung bình {best_day['avg_ratio']}x trung vị kênh ({best_day['count']} video). Để ý: ngày tính theo giờ UTC."})
+    winners = [i for i in items if i["status"] == "winner"]
+    if winners:
+        actions.append({"priority": "low", "title": f"Nhân bản {len(winners)} video đột phá",
+                        "detail": "Làm phần 2 hoặc cùng chủ đề cho: " + "; ".join(w["title"][:40] for w in winners[:3])})
+
+    grade = "Tốt" if health >= 75 else "Khá" if health >= 55 else "Cần cải thiện"
+    return {
+        "has_data": True,
+        "score": health,
+        "grade": grade,
+        "pillars": [
+            {"key": "cadence", "label": "Nhịp đăng video", "score": cadence_score, "note": f"{avg_per_week} video/tuần • {active_weeks}/8 tuần có đăng"},
+            {"key": "seo", "label": "SEO video", "score": avg_seo, "note": f"Điểm SEO trung bình {avg_seo}/100"},
+            {"key": "engagement", "label": "Tương tác", "score": engagement_score, "note": f"{eng_rate}% (thích + bình luận / lượt xem)"},
+            {"key": "performance", "label": "Hiệu suất video", "score": performance_score, "note": f"{winner_pct}% đột phá • {flop_pct}% hụt hơi thật sự"},
+        ],
+        "cadence": {
+            "weeks": week_counts,
+            "avg_per_week": avg_per_week,
+            "days_since_last": days_since_last,
+        },
+        "weekday_stats": weekday_stats,
+        "best_day": best_day,
+        "seo_lowest": seo_rows_sorted[:10],
+        "actions": actions,
+    }
+
+
 def build_my_channel_comparison(
     my_channel: Dict,
     my_df: pd.DataFrame,
@@ -850,6 +1309,16 @@ def build_my_channel_comparison(
     )
     comp_top = comp_audit.get("top_winners", [])
 
+    video_status = classify_my_videos(my_raw_videos)
+    genuine_flops = sorted(
+        [i for i in video_status["items"] if i["status"] == "flop"],
+        key=lambda x: x["ratio"],
+    )[:5]
+    underperformers_for_ai = [
+        {"title": i["title"], "views": i["views"], "outlier_score": i["ratio"], "duration_min": i["duration_min"]}
+        for i in genuine_flops
+    ]
+
     return {
         "has_my_videos": not my_df.empty,
         "has_competitors": not comp_df.empty,
@@ -884,7 +1353,9 @@ def build_my_channel_comparison(
         "shared_keywords": shared_keywords[:10],
         "recommendations": recommendations,
         "my_top_winners": my_audit.get("top_winners", []),
-        "my_underperformers": my_audit.get("underperformers", []),
+        "my_underperformers": underperformers_for_ai,
+        "my_video_status": video_status,
+        "health": build_my_channel_health(my_raw_videos, video_status),
         "my_recent_videos": my_recent,
         "comp_top_winners": comp_top,
     }

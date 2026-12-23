@@ -144,6 +144,60 @@ def search_youtube_keyword(keyword: str, max_results: int = 25) -> List[Dict]:
     return results
 
 
+# Bộ lọc "Ngày tải lên" của trang tìm kiếm YouTube (tham số sp)
+UPLOAD_FILTERS = {
+    "week": "EgIIAw%3D%3D",
+    "month": "EgIIBA%3D%3D",
+}
+
+
+def search_youtube_with_dates(keyword: str, max_results: int = 15, upload_filter: str = "") -> List[Dict]:
+    """
+    Quét kết quả tìm kiếm YouTube kèm ngày đăng ước tính (timestamp) cho từng video.
+    upload_filter: "" (mặc định — liên quan nhất), "week" hoặc "month".
+    """
+    kw = keyword.strip()
+    if not kw:
+        raise ValueError("Từ khóa không được để trống.")
+
+    max_results = max(5, min(30, int(max_results)))
+    url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(kw)}"
+    sp = UPLOAD_FILTERS.get(upload_filter or "")
+    if sp:
+        url += f"&sp={sp}"
+
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "extract_flat": "in_playlist",
+        "ignoreerrors": True,
+        "playlistend": max_results,
+        # Cho yt-dlp quy đổi "3 ngày trước" thành timestamp gần đúng
+        "extractor_args": {"youtubetab": {"approximate_date": [""]}},
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(url, download=False)
+
+    results = []
+    for entry in ((info or {}).get("entries") or [])[:max_results]:
+        if not entry or not entry.get("id") or entry.get("view_count") is None:
+            continue
+        vid_id = entry["id"]
+        thumbs = entry.get("thumbnails") or []
+        results.append({
+            "video_id": vid_id,
+            "title": entry.get("title", "No Title"),
+            "views": int(entry["view_count"]),
+            "timestamp": entry.get("timestamp"),
+            "duration": int(entry["duration"]) if entry.get("duration") else None,
+            "channel_name": entry.get("channel") or entry.get("uploader") or "Unknown",
+            "channel_url": entry.get("channel_url") or entry.get("uploader_url") or "",
+            "thumbnail": thumbs[-1]["url"] if thumbs else f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg",
+            "url": f"https://www.youtube.com/watch?v={vid_id}",
+        })
+    return results
+
+
 def discover_competitor_channels(
     niche_query: str,
     max_results: int = 25,
