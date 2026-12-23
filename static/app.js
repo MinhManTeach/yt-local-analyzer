@@ -14,6 +14,7 @@
     ideaTab: "new", // "new" | "saved" | "dismissed"
     dailyIdeas: [],
     activeBlueprintIdeaId: null,
+    activeBlueprintIdea: null,
     activeSpyVideoId: null,
     abTest: {
       mode: "competitor", // "competitor" | "custom"
@@ -973,6 +974,7 @@
 
   function renderBlueprintDrawer(idea) {
     if (!idea || !idea.blueprint_md) return;
+    state.activeBlueprintIdea = idea;
     $("blueprintEmptyPlaceholder").classList.add("hidden");
     $("blueprintActiveContent").classList.remove("hidden");
     $("blueprintTitleHeading").textContent = idea.title;
@@ -2491,6 +2493,44 @@
       if (state.activeBlueprintIdeaId) {
         openOrGenerateBlueprint(state.activeBlueprintIdeaId, true);
       }
+    });
+
+    $("downloadBlueprintMdBtn")?.addEventListener("click", () => {
+      const idea = state.activeBlueprintIdea;
+      if (!idea || !idea.blueprint_md) {
+        toast("Chưa có kịch bản để tải.", "info");
+        return;
+      }
+      const lines = [
+        `# ${idea.title}`,
+        "",
+        "## 1. Phân tích & Thông số Ý tưởng",
+        `- **Dự đoán lượt xem:** ${idea.prediction || "—"} (Điểm cơ hội: ${idea.score ?? "—"}/100)`,
+      ];
+      if (idea.inspired_by) lines.push(`- **Nguồn cảm hứng:** ${idea.inspired_by}`);
+      if (idea.hook_angle) lines.push(`- **Góc mở đầu (Hook):** ${idea.hook_angle}`);
+      if (idea.thumbnail_concept) lines.push(`- **Concept Ảnh bìa (Thumbnail):** ${idea.thumbnail_concept}`);
+      if (idea.model_name) lines.push(`- **Mô hình AI:** ${idea.model_name}`);
+      lines.push("", "## 2. Bộ Thẻ Từ Khóa (SEO Tags)", "", idea.seo_tags || "(Không có)", "");
+      lines.push("## 3. Kịch Bản Chi Tiết & Tối Ưu SEO", "", idea.blueprint_md, "");
+
+      const md = lines.join("\n");
+      const slug = String(idea.title || "kich-ban-youtube")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 60) || "kich-ban-youtube";
+
+      const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${slug}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("Đã tải kịch bản & toàn bộ phân tích (.md)!", "success");
     });
     $("copySeoTagsBtn").addEventListener("click", async () => {
       const tags = $("copySeoTagsBtn").dataset.tags || "";
