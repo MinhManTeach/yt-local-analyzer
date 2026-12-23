@@ -19,6 +19,7 @@ SCOPES = [
     "email",
     "profile",
     "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
 ]
 
 
@@ -72,6 +73,7 @@ def _http_json(
     method: str = "GET",
     headers: Optional[Dict[str, str]] = None,
     form_data: Optional[Dict[str, str]] = None,
+    json_body: Optional[Dict] = None,
     timeout: int = 20,
 ) -> Dict:
     req_headers = {"User-Agent": "yt-local-analyzer/2.0"}
@@ -79,7 +81,10 @@ def _http_json(
         req_headers.update(headers)
 
     body = None
-    if form_data is not None:
+    if json_body is not None:
+        body = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+        req_headers.setdefault("Content-Type", "application/json; charset=utf-8")
+    elif form_data is not None:
         body = urllib.parse.urlencode(form_data).encode("utf-8")
         req_headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
 
@@ -312,3 +317,99 @@ def fetch_channel_videos_youtube_api(
                 "description": (snippet.get("description") or "")[:1500],
             })
     return videos
+
+
+def update_youtube_video_metadata(
+    access_token: str,
+    video_id: str,
+    title: Optional[str] = None,
+    description: Optional[str] = None,
+    tags: Optional[List[str]] = None,
+) -> Tuple[Dict, Dict]:
+    """
+    Cập nhật trực tiếp Tiêu đề / Mô tả / Tags lên YouTube qua videos.update.
+    Trả về (old_snippet, updated_snippet) để hệ thống tự lưu backup hoàn tác.
+    """
+    auth_headers = {"Authorization": f"Bearer {access_token}"}
+    cur_data = _http_json(
+        f"{YOUTUBE_API_BASE}/videos?{urllib.parse.urlencode({'part': 'snippet', 'id': video_id})}",
+        headers=auth_headers,
+    )
+    items = cur_data.get("items") or []
+    if not items:
+        raise RuntimeError("Không tìm thấy video trên YouTube hoặc tài khoản này không sở hữu video.")
+
+    old_snippet = dict(items[0].get("snippet") or {})
+    new_snippet = {
+        "title": (title.strip() if title is not None and title.strip() else old_snippet.get("title", ""))[:100],
+        "description": description if description is not None else old_snippet.get("description", ""),
+        "categoryId": old_snippet.get("categoryId") or "22",
+    }
+    if tags is not None:
+        cleaned_tags = [str(t).strip() for t in tags if str(t).strip()]
+        # YouTube giới hạn tổng độ dài tags ~500 ký tự
+        kept = []
+        total_len = 0
+        for t in cleaned_tags:
+            add_len = len(t) + (1 if kept else 0)
+            if total_len + add_len > 490:
+                break
+            kept.append(t)
+            total_len += add_len
+        new_snippet["tags"] = kept
+    elif old_snippet.get("tags"):
+        new_snippet["tags"] = old_snippet["tags"]
+
+    if old_snippet.get("defaultLanguage"):
+        new_snippet["defaultLanguage"] = old_snippet["defaultLanguage"]
+    if old_snippet.get("defaultAudioLanguage"):
+        new_snippet["defaultAudioLanguage"] = old_snippet["defaultAudioLanguage"]
+
+    updated = _http_json(
+        f"{YOUTUBE_API_BASE}/videos?part=snippet",
+        method="PUT",
+        headers=auth_headers,
+        json_body={"id": video_id, "snippet": new_snippet},
+    )
+    return old_snippet, (updated.get("snippet") or new_snippet)
+
+
+def upload_youtube_video_thumbnail(
+    access_token: str,
+    video_id: str,
+    image_bytes: bytes,
+    mime_type: str = "image/jpeg",
+) -> Dict:
+    """Đẩy trực tiếp ảnh bìa (thumbnail <= 2MB) lên video YouTube qua thumbnails.set."""
+    if not image_bytes:
+        raise ValueError("Dữ liệu ảnh bìa trống.")
+    if len(image_bytes) > 2 * 1024 * 1024:
+        raise ValueError("Ảnh bìa vượt quá giới hạn 2MB của YouTube. Hãy chọn ảnh nhẹ hơn hoặc nén JPEG.")
+
+    upload_url = f"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?{urllib.parse.urlencode({'videoId': video_id, 'uploadType': 'media'})}"
+    req = urllib.request.Request(
+        upload_url,
+        data=image_bytes,
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": mime_type or "image/jpeg",
+            "User-Agent": "yt-local-analyzer/2.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        try:
+            err_json = json.loads(err_body)
+            msg = (
+                (err_json.get("error", {}).get("message") if isinstance(err_json.get("error"), dict) else None)
+                or err_json.get("error_description")
+                or err_body
+            )
+        except Exception:
+            msg = err_body or str(exc)
+        raise RuntimeError(f"Google API lỗi ({exc.code}): {msg}") from exc

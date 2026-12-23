@@ -24,3 +24,6 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# Generated AI thumbnails
+static/generated_thumbs/

@@ -1409,6 +1409,234 @@ def optimize_single_my_channel_video(req: OptimizeSingleMyVideoRequest):
         raise HTTPException(status_code=500, detail=f"Lỗi khi tối ưu video bằng AI: {exc}") from exc
 
 
+# ─── Gói A: Sửa Trực Tiếp Lên YouTube (Backup/Hoàn tác) & Tạo Thumbnail AI ───
+
+GENERATED_THUMBS_DIR = os.path.join(STATIC_DIR, "generated_thumbs")
+os.makedirs(GENERATED_THUMBS_DIR, exist_ok=True)
+
+
+class ApplyVideoMetadataRequest(BaseModel):
+    video_id: str
+    title: Optional[str] = None
+    description: Optional[str] = None
+    tags: Optional[List[str]] = None
+
+
+class RollbackVideoRequest(BaseModel):
+    video_id: str
+
+
+class GenerateThumbnailRequest(BaseModel):
+    video_id: str = "draft"
+    title: str
+    thumbnail_concept: str = ""
+    thumbnail_text: str = ""
+    api_key: str = ""
+    image_model: str = ""
+
+
+class UploadThumbnailRequest(BaseModel):
+    video_id: str
+    image_source: str  # "/static/generated_thumbs/..." hoặc "data:image/...;base64,..." hoặc "http..."
+
+
+def _resolve_video_owner_token(video_id: str) -> tuple[dict, str]:
+    video = db.get_my_channel_video(video_id)
+    if not video:
+        raise HTTPException(status_code=404, detail="Không tìm thấy video này trong dữ liệu kênh của bạn.")
+    ch = db.get_my_channel_by_id(video["channel_id"])
+    owner_email = (ch.get("google_email") or "").strip() if ch else ""
+    try:
+        token = google_auth.get_valid_access_token(google_email=owner_email or None)
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    return video, token
+
+
+def _friendly_youtube_write_error(exc: Exception) -> str:
+    msg = str(exc)
+    low = msg.lower()
+    if "403" in low and ("insufficient" in low or "permission" in low or "scope" in low or "forbidden" in low):
+        return (
+            "Tài khoản Google này chưa cấp quyền chỉnh sửa YouTube (youtube.force-ssl). "
+            "Hãy bấm '+ Thêm tài khoản Google' và đăng nhập lại đúng Gmail này 1 lần để cấp quyền ghi."
+        )
+    if "403" in low and "thumbnail" in low:
+        return (
+            "YouTube từ chối upload ảnh bìa (403). Kênh cần bật xác minh số điện thoại (Tính năng bậc trung) "
+            "và tài khoản Google cần cấp quyền chỉnh sửa YouTube."
+        )
+    return msg
+
+
+@app.get("/api/my-channel/video-detail/{video_id}")
+def get_my_video_detail_and_backup(video_id: str):
+    video = db.get_my_channel_video(video_id)
+    if not video:
+        raise HTTPException(status_code=404, detail="Không tìm thấy video.")
+    backup = db.get_latest_video_edit_backup(video_id)
+    return {"ok": True, "video": video, "backup": backup}
+
+
+@app.post("/api/my-channel/video-apply")
+def apply_metadata_to_youtube(req: ApplyVideoMetadataRequest):
+    video, token = _resolve_video_owner_token(req.video_id)
+    try:
+        old_snip, new_snip = google_auth.update_youtube_video_metadata(
+            access_token=token,
+            video_id=req.video_id,
+            title=req.title,
+            description=req.description,
+            tags=req.tags,
+        )
+        db.save_video_edit_backup(
+            video_id=req.video_id,
+            channel_id=video["channel_id"],
+            old_title=old_snip.get("title", ""),
+            old_description=old_snip.get("description", ""),
+            old_tags=old_snip.get("tags") or [],
+            old_thumbnail=video.get("thumbnail") or "",
+            new_title=new_snip.get("title", ""),
+            new_description=new_snip.get("description", ""),
+            new_tags=new_snip.get("tags") or [],
+            action_type="metadata",
+        )
+        db.update_my_channel_video_local(
+            video_id=req.video_id,
+            title=new_snip.get("title"),
+            description=new_snip.get("description"),
+            tags=new_snip.get("tags") or [],
+        )
+        return {
+            "ok": True,
+            "updated": {
+                "title": new_snip.get("title", ""),
+                "description": new_snip.get("description", ""),
+                "tags": new_snip.get("tags") or [],
+            },
+            "backup": db.get_latest_video_edit_backup(req.video_id),
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=_friendly_youtube_write_error(exc)) from exc
+
+
+@app.post("/api/my-channel/video-rollback")
+def rollback_youtube_video_metadata(req: RollbackVideoRequest):
+    video, token = _resolve_video_owner_token(req.video_id)
+    backup = db.get_latest_video_edit_backup(req.video_id)
+    if not backup:
+        raise HTTPException(status_code=404, detail="Chưa có bản sao lưu trước đó cho video này.")
+
+    try:
+        _, restored = google_auth.update_youtube_video_metadata(
+            access_token=token,
+            video_id=req.video_id,
+            title=backup.get("old_title"),
+            description=backup.get("old_description"),
+            tags=backup.get("old_tags") or [],
+        )
+        db.update_my_channel_video_local(
+            video_id=req.video_id,
+            title=restored.get("title"),
+            description=restored.get("description"),
+            tags=restored.get("tags") or [],
+        )
+        return {
+            "ok": True,
+            "restored": {
+                "title": restored.get("title", ""),
+                "description": restored.get("description", ""),
+                "tags": restored.get("tags") or [],
+            },
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=_friendly_youtube_write_error(exc)) from exc
+
+
+@app.post("/api/my-channel/video-generate-thumbnail")
+def generate_ai_thumbnail_endpoint(req: GenerateThumbnailRequest):
+    api_key = _resolve_api_key(req.api_key)
+    try:
+        img_bytes, mime, model_used = ai_analyzer.generate_ai_thumbnail(
+            api_key=api_key,
+            title=req.title.strip() or "YouTube Video",
+            concept=req.thumbnail_concept.strip(),
+            thumbnail_text=req.thumbnail_text.strip(),
+            preferred_model=req.image_model.strip(),
+        )
+        ext = "jpg" if "jpeg" in mime or "jpg" in mime else "png"
+        safe_vid = "".join(ch for ch in (req.video_id or "draft") if ch.isalnum() or ch in ("-", "_"))[:24] or "draft"
+        filename = f"{safe_vid}_{int(time.time())}.{ext}"
+        full_path = os.path.join(GENERATED_THUMBS_DIR, filename)
+        with open(full_path, "wb") as f:
+            f.write(img_bytes)
+
+        return {
+            "ok": True,
+            "url": f"/static/generated_thumbs/{filename}",
+            "mime_type": mime,
+            "size_bytes": len(img_bytes),
+            "model_used": model_used,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/my-channel/video-upload-thumbnail")
+def upload_thumbnail_to_youtube(req: UploadThumbnailRequest):
+    import base64
+
+    video, token = _resolve_video_owner_token(req.video_id)
+    src = (req.image_source or "").strip()
+    if not src:
+        raise HTTPException(status_code=400, detail="Thiếu nguồn ảnh bìa để tải lên.")
+
+    try:
+        if src.startswith("/static/generated_thumbs/"):
+            fname = os.path.basename(src)
+            fpath = os.path.join(GENERATED_THUMBS_DIR, fname)
+            if not os.path.isfile(fpath):
+                raise ValueError("Không tìm thấy tệp ảnh bìa đã tạo trên máy.")
+            with open(fpath, "rb") as f:
+                img_bytes = f.read()
+            mime = "image/jpeg" if fname.lower().endswith((".jpg", ".jpeg")) else "image/png"
+        elif src.startswith("data:image/"):
+            header, b64_part = src.split(",", 1)
+            mime = header.split(";")[0].replace("data:", "").strip() or "image/jpeg"
+            img_bytes = base64.b64decode(b64_part)
+        elif src.startswith("http://") or src.startswith("https://"):
+            img_bytes, mime = ai_analyzer.download_image_bytes(src)
+        else:
+            raise ValueError("Định dạng nguồn ảnh bìa không được hỗ trợ.")
+
+        resp = google_auth.upload_youtube_video_thumbnail(
+            access_token=token,
+            video_id=req.video_id,
+            image_bytes=img_bytes,
+            mime_type=mime,
+        )
+        items = resp.get("items") or []
+        new_thumb_url = None
+        if items:
+            thumbs = items[0]
+            for k in ("maxres", "standard", "high", "medium", "default"):
+                if isinstance(thumbs.get(k), dict) and thumbs[k].get("url"):
+                    new_thumb_url = thumbs[k]["url"]
+                    break
+        if new_thumb_url:
+            db.update_my_channel_video_local(req.video_id, thumbnail=new_thumb_url)
+
+        return {"ok": True, "thumbnail_url": new_thumb_url or src}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=_friendly_youtube_write_error(exc)) from exc
+
+
 if __name__ == "__main__":
     import uvicorn
 

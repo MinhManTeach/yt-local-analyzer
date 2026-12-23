@@ -3392,7 +3392,11 @@
           <p class="text-[11px] text-slate-400"><span class="text-slate-300 font-medium">Lý do:</span> ${esc(o.why || "")}</p>
           <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-[#1f2a40]">
             <span class="text-[10px] text-slate-500 font-mono truncate">${esc(tags)}</span>
-            <div class="flex gap-1.5 shrink-0">
+            <div class="flex flex-wrap gap-1.5 shrink-0">
+              <button type="button" class="diag-fill-opt px-2 py-0.5 rounded bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300 hover:text-white transition"
+                data-title="${esc(o.title || "")}" data-tags="${esc(tags)}" data-concept="${esc(o.thumbnail_concept || "")}" data-ttext="${esc(o.thumbnail_text || "")}">Nạp sửa YT</button>
+              <button type="button" class="diag-gen-thumb px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-600 border border-amber-500/35 text-[10px] font-semibold text-amber-300 hover:text-white transition"
+                data-title="${esc(o.title || "")}" data-concept="${esc(o.thumbnail_concept || "")}" data-ttext="${esc(o.thumbnail_text || "")}">Tạo ảnh bìa AI</button>
               <button type="button" class="diag-copy px-2 py-0.5 rounded bg-[#172033] hover:bg-[#0066ff] text-[10px] text-slate-200 transition" data-copy="${esc(o.title || "")}">Copy tiêu đề</button>
               ${tags ? `<button type="button" class="diag-copy px-2 py-0.5 rounded bg-[#172033] hover:bg-[#0066ff] text-[10px] text-slate-200 transition" data-copy="${esc(tags)}">Copy tags</button>` : ""}
             </div>
@@ -3402,9 +3406,9 @@
       .join("");
 
     panel.innerHTML = `
-      <div class="space-y-3">
+      <div class="space-y-4">
         <div class="flex gap-3">
-          <img src="${esc(v.thumbnail || "")}" alt="" referrerpolicy="no-referrer" class="w-32 h-[72px] rounded object-cover shrink-0 bg-[#172033]" />
+          <img id="diagVideoThumbImg" src="${esc(v.thumbnail || "")}" alt="" referrerpolicy="no-referrer" class="w-32 h-[72px] rounded object-cover shrink-0 bg-[#172033]" />
           <div class="min-w-0 flex-1">
             <div class="text-sm font-semibold text-slate-100">${esc(v.title || "")}</div>
             <div class="text-[11px] text-slate-400 mt-0.5">${esc(v.status_label || "")} • ${fmtNum(v.views)} views • ${v.age_days ?? "?"} ngày • ${v.ratio}x trung vị</div>
@@ -3423,6 +3427,8 @@
         ${d.tags_keywords_notes ? `<div class="text-[11px] text-slate-300"><span class="font-semibold text-slate-100">Tag &amp; từ khóa:</span> ${esc(d.tags_keywords_notes)}</div>` : ""}
         <div class="text-xs font-semibold uppercase tracking-wider text-emerald-400 pt-1">3 phương án sửa</div>
         <div class="space-y-2.5">${options || `<div class="text-xs text-slate-400">AI chưa trả về phương án nào.</div>`}</div>
+
+        <div id="ytDirectEditorMount" class="pt-3 border-t border-[#1f2a40]"></div>
       </div>`;
 
     panel.querySelectorAll(".diag-copy").forEach((b) => {
@@ -3435,7 +3441,269 @@
         }
       });
     });
+    panel.querySelectorAll(".diag-fill-opt").forEach((b) => {
+      b.addEventListener("click", () => {
+        if ($("ytEditTitle")) $("ytEditTitle").value = b.dataset.title || "";
+        if ($("ytEditTags")) $("ytEditTags").value = b.dataset.tags || "";
+        if ($("ytThumbConcept")) $("ytThumbConcept").value = b.dataset.concept || "";
+        if ($("ytThumbText")) $("ytThumbText").value = b.dataset.ttext || "";
+        $("ytDirectEditorMount")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        toast("Đã nạp Tiêu đề, Tags & Concept ảnh bìa vào trình sửa YouTube!", "info");
+      });
+    });
+    panel.querySelectorAll(".diag-gen-thumb").forEach((b) => {
+      b.addEventListener("click", () => {
+        if ($("ytThumbConcept")) $("ytThumbConcept").value = b.dataset.concept || "";
+        if ($("ytThumbText")) $("ytThumbText").value = b.dataset.ttext || "";
+        $("ytDirectEditorMount")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        generateAiThumbnailForVideo(videoId, b.dataset.title || v.title || "");
+      });
+    });
     $("rediagnoseBtn")?.addEventListener("click", () => diagnoseMyVideo(videoId, true));
+    mountDirectYoutubeEditor(videoId);
+  }
+
+  async function mountDirectYoutubeEditor(videoId) {
+    const mount = $("ytDirectEditorMount");
+    if (!mount) return;
+    mount.innerHTML = `<div class="text-xs text-slate-400">Đang tải trình sửa trực tiếp YouTube...</div>`;
+
+    let video = {};
+    let backup = null;
+    try {
+      const res = await apiFetch(`/api/my-channel/video-detail/${encodeURIComponent(videoId)}`);
+      video = res.video || {};
+      backup = res.backup || null;
+    } catch {
+      video = (state.myVideoStatus?.items || []).find((x) => x.video_id === videoId) || {};
+    }
+
+    const tagsStr = (video.tags || []).join(", ");
+    mount.innerHTML = `
+      <div class="space-y-4">
+        <!-- Trình sửa Tiêu đề, Mô tả, Tags trực tiếp lên YouTube -->
+        <div class="p-3.5 rounded-lg bg-[#111726] border border-emerald-500/30 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-emerald-400">Sửa &amp; Đẩy Trực Tiếp Lên YouTube</div>
+              <div class="text-[11px] text-slate-400">Tự động sao lưu bản cũ trước khi cập nhật (có thể hoàn tác 1 chạm).</div>
+            </div>
+            <button type="button" id="ytRollbackBtn" class="${backup ? "" : "hidden"} px-2.5 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] font-semibold text-amber-300 transition">
+              Hoàn tác bản cũ
+            </button>
+          </div>
+          <div>
+            <label for="ytEditTitle" class="block text-[11px] text-slate-400 mb-1">Tiêu đề mới (tối đa 100 ký tự)</label>
+            <input id="ytEditTitle" type="text" maxlength="100" value="${esc(video.title || "")}"
+              class="w-full px-3 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100" />
+          </div>
+          <div>
+            <label for="ytEditTags" class="block text-[11px] text-slate-400 mb-1">Thẻ Tags (cách nhau bằng dấu phẩy)</label>
+            <input id="ytEditTags" type="text" value="${esc(tagsStr)}"
+              class="w-full px-3 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100" />
+          </div>
+          <div>
+            <label for="ytEditDesc" class="block text-[11px] text-slate-400 mb-1">Mô tả video</label>
+            <textarea id="ytEditDesc" rows="3"
+              class="w-full px-3 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100">${esc(video.description || "")}</textarea>
+          </div>
+          <div class="flex justify-end">
+            <button type="button" id="ytApplyMetadataBtn" class="px-4 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition">
+              Đẩy Tiêu đề / Mô tả / Tags lên YouTube
+            </button>
+          </div>
+        </div>
+
+        <!-- Studio Tạo Thumbnail AI & Upload trực tiếp lên YouTube -->
+        <div class="p-3.5 rounded-lg bg-[#111726] border border-amber-500/30 space-y-2.5">
+          <div>
+            <div class="text-xs font-bold text-amber-400">Tạo Thumbnail AI (16:9) &amp; Đặt Lên Video YouTube</div>
+            <div class="text-[11px] text-slate-400">Sinh ảnh bìa 16:9 bằng AI hoặc chọn ảnh từ máy, ướm thử trên Trang chủ YouTube rồi đẩy thẳng lên video.</div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <div class="md:col-span-2">
+              <label for="ytThumbConcept" class="block text-[11px] text-slate-400 mb-1">Mô tả ý tưởng ảnh bìa</label>
+              <input id="ytThumbConcept" type="text" placeholder="VD: Phi hành gia đứng trước lỗ đen khổng lồ ánh sáng cam xanh tương phản cao..."
+                class="w-full px-3 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-amber-500 focus:outline-none text-xs text-slate-100" />
+            </div>
+            <div>
+              <label for="ytThumbText" class="block text-[11px] text-slate-400 mb-1">Chữ trên ảnh (2–4 chữ)</label>
+              <input id="ytThumbText" type="text" placeholder="VD: SỰ THẬT SỐC"
+                class="w-full px-3 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-amber-500 focus:outline-none text-xs text-slate-100" />
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="ytGenThumbBtn" class="px-3.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white transition">
+              Tạo Thumbnail AI (16:9)
+            </button>
+            <label class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs text-slate-200 cursor-pointer transition">
+              <span>Chọn ảnh từ máy</span>
+              <input id="ytThumbFileInput" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+            </label>
+          </div>
+          <div id="ytThumbPreviewWrap" class="hidden space-y-2 pt-2 border-t border-[#1f2a40]">
+            <img id="ytThumbPreviewImg" src="" alt="Preview Thumbnail" class="w-full max-w-md aspect-video object-cover rounded-lg border border-[#283652]" />
+            <div id="ytThumbMetaText" class="text-[11px] text-slate-400"></div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="ytUploadThumbBtn" class="px-3.5 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white transition">
+                Đặt làm Ảnh Bìa YouTube
+              </button>
+              <button type="button" id="ytPreviewHomeBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs text-slate-200 transition">
+                Ướm thử Trang Chủ YT
+              </button>
+              <a id="ytDownloadThumbLink" href="#" download="thumbnail.png" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs text-slate-200 transition">
+                Tải ảnh về
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+    $("ytApplyMetadataBtn")?.addEventListener("click", async () => {
+      const btn = $("ytApplyMetadataBtn");
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Đang đẩy lên YouTube...";
+      try {
+        const title = ($("ytEditTitle")?.value || "").trim();
+        const description = $("ytEditDesc")?.value || "";
+        const tags = ($("ytEditTags")?.value || "").split(",").map((t) => t.trim()).filter(Boolean);
+        await apiFetch("/api/my-channel/video-apply", {
+          method: "POST",
+          body: JSON.stringify({ video_id: videoId, title, description, tags }),
+        });
+        $("ytRollbackBtn")?.classList.remove("hidden");
+        toast("Đã cập nhật trực tiếp Tiêu đề, Mô tả & Tags lên YouTube!", "success");
+        await loadMyChannelComparison();
+      } catch (err) {
+        toast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
+
+    $("ytRollbackBtn")?.addEventListener("click", async () => {
+      const btn = $("ytRollbackBtn");
+      btn.disabled = true;
+      try {
+        const res = await apiFetch("/api/my-channel/video-rollback", {
+          method: "POST",
+          body: JSON.stringify({ video_id: videoId }),
+        });
+        if (res.restored) {
+          if ($("ytEditTitle")) $("ytEditTitle").value = res.restored.title || "";
+          if ($("ytEditDesc")) $("ytEditDesc").value = res.restored.description || "";
+          if ($("ytEditTags")) $("ytEditTags").value = (res.restored.tags || []).join(", ");
+        }
+        toast("Đã hoàn tác Tiêu đề, Mô tả & Tags về bản cũ trên YouTube!", "success");
+        await loadMyChannelComparison();
+      } catch (err) {
+        toast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("ytGenThumbBtn")?.addEventListener("click", () => {
+      generateAiThumbnailForVideo(videoId, $("ytEditTitle")?.value || video.title || "");
+    });
+
+    $("ytThumbFileInput")?.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || "");
+        showGeneratedThumbPreview(videoId, dataUrl, `Ảnh tải từ máy (${Math.round(file.size / 1024)} KB)`);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function showGeneratedThumbPreview(videoId, imageSource, metaText) {
+    const wrap = $("ytThumbPreviewWrap");
+    const img = $("ytThumbPreviewImg");
+    const meta = $("ytThumbMetaText");
+    const dl = $("ytDownloadThumbLink");
+    if (!wrap || !img) return;
+    wrap.classList.remove("hidden");
+    img.src = imageSource;
+    if (meta) meta.textContent = metaText || "";
+    if (dl) {
+      dl.href = imageSource;
+      dl.download = `thumbnail-${videoId}.png`;
+    }
+
+    const upBtn = $("ytUploadThumbBtn");
+    if (upBtn) {
+      upBtn.onclick = async () => {
+        const orig = upBtn.textContent;
+        upBtn.disabled = true;
+        upBtn.textContent = "Đang tải lên YouTube...";
+        try {
+          const res = await apiFetch("/api/my-channel/video-upload-thumbnail", {
+            method: "POST",
+            body: JSON.stringify({ video_id: videoId, image_source: imageSource }),
+          });
+          if ($("diagVideoThumbImg") && res.thumbnail_url) {
+            $("diagVideoThumbImg").src = res.thumbnail_url;
+          }
+          toast("Đã đặt Ảnh Bìa mới trực tiếp lên video YouTube!", "success");
+          await loadMyChannelComparison();
+        } catch (err) {
+          toast(err.message, "error");
+        } finally {
+          upBtn.disabled = false;
+          upBtn.textContent = orig;
+        }
+      };
+    }
+
+    const prevBtn = $("ytPreviewHomeBtn");
+    if (prevBtn) {
+      prevBtn.onclick = () => {
+        state.abTest.imageA = imageSource;
+        const t = ($("ytEditTitle")?.value || "").trim();
+        if (t && $("abTitleA")) $("abTitleA").value = t;
+        switchView("abtest");
+        toast("Đã đưa ảnh bìa sang khung Ướm Thử Trang Chủ YouTube!", "info");
+      };
+    }
+  }
+
+  async function generateAiThumbnailForVideo(videoId, title) {
+    const btn = $("ytGenThumbBtn");
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "AI đang vẽ ảnh bìa 16:9...";
+    }
+    try {
+      const res = await apiFetch("/api/my-channel/video-generate-thumbnail", {
+        method: "POST",
+        body: JSON.stringify({
+          video_id: videoId,
+          title: title || "YouTube Video",
+          thumbnail_concept: ($("ytThumbConcept")?.value || "").trim(),
+          thumbnail_text: ($("ytThumbText")?.value || "").trim(),
+          api_key: getStoredApiKey(),
+        }),
+      });
+      showGeneratedThumbPreview(
+        videoId,
+        res.url,
+        `Tạo bởi ${res.model_used} • ${Math.round((res.size_bytes || 0) / 1024)} KB`
+      );
+      toast("Đã tạo xong ảnh bìa AI (16:9)!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig || "Tạo Thumbnail AI (16:9)";
+      }
+    }
   }
 
   async function diagnoseMyVideo(videoId, force = false, cacheOnly = false) {
@@ -3454,7 +3722,16 @@
         /* bỏ qua, hiển thị hướng dẫn bên dưới */
       }
       const v = (state.myVideoStatus?.items || []).find((x) => x.video_id === videoId) || {};
-      panel.innerHTML = `<div class="space-y-2"><div class="text-sm font-semibold text-slate-100">${esc(v.title || "")}</div><div class="text-xs text-slate-400">${esc(v.status_reason || "")}</div><div class="text-xs text-slate-400">Bấm <strong>Phân tích &amp; gợi ý sửa</strong> để AI đánh giá tiêu đề, thumbnail và đưa ra 3 phương án.</div></div>`;
+      panel.innerHTML = `
+        <div class="space-y-4">
+          <div class="space-y-1.5">
+            <div class="text-sm font-semibold text-slate-100">${esc(v.title || "")}</div>
+            <div class="text-xs text-slate-400">${esc(v.status_reason || "")}</div>
+            <div class="text-xs text-slate-400">Bấm <strong>Phân tích &amp; gợi ý sửa</strong> để AI đánh giá tiêu đề, thumbnail và đưa ra 3 phương án — hoặc sửa trực tiếp &amp; tạo ảnh bìa AI ngay bên dưới.</div>
+          </div>
+          <div id="ytDirectEditorMount" class="pt-3 border-t border-[#1f2a40]"></div>
+        </div>`;
+      mountDirectYoutubeEditor(videoId);
       return;
     }
 

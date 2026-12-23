@@ -3236,3 +3236,113 @@ def get_previous_trend_point(keyword: str, min_age_hours: float = 20.0) -> Optio
     row = cur.fetchone()
     conn.close()
     return dict(row) if row else None
+
+
+# ─── Backup & Lịch sử Sửa Video Trực Tiếp Lên YouTube ───────────────────────
+
+def _ensure_video_edit_backups_table(cur):
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS video_edit_backups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            video_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            old_title TEXT,
+            old_description TEXT,
+            old_tags_json TEXT,
+            old_thumbnail TEXT,
+            new_title TEXT,
+            new_description TEXT,
+            new_tags_json TEXT,
+            action_type TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+
+def save_video_edit_backup(
+    video_id: str,
+    channel_id: str,
+    old_title: str,
+    old_description: str,
+    old_tags: List[str],
+    old_thumbnail: str,
+    new_title: str,
+    new_description: str,
+    new_tags: List[str],
+    action_type: str = "metadata",
+):
+    conn = get_connection()
+    cur = conn.cursor()
+    _ensure_video_edit_backups_table(cur)
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute("""
+        INSERT INTO video_edit_backups (
+            video_id, channel_id, old_title, old_description, old_tags_json, old_thumbnail,
+            new_title, new_description, new_tags_json, action_type, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        video_id,
+        channel_id,
+        old_title,
+        old_description,
+        json.dumps(old_tags or [], ensure_ascii=False),
+        old_thumbnail or "",
+        new_title,
+        new_description,
+        json.dumps(new_tags or [], ensure_ascii=False),
+        action_type,
+        now,
+    ))
+    conn.commit()
+    conn.close()
+
+
+def get_latest_video_edit_backup(video_id: str) -> Optional[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    _ensure_video_edit_backups_table(cur)
+    cur.execute("""
+        SELECT * FROM video_edit_backups
+        WHERE video_id = ? AND action_type = 'metadata'
+        ORDER BY id DESC
+        LIMIT 1
+    """, (video_id,))
+    row = cur.fetchone()
+    conn.close()
+    if not row:
+        return None
+    data = dict(row)
+    data["old_tags"] = json.loads(data.get("old_tags_json") or "[]")
+    data["new_tags"] = json.loads(data.get("new_tags_json") or "[]")
+    return data
+
+
+def update_my_channel_video_local(
+    video_id: str,
+    title: Optional[str] = None,
+    description: Optional[str] = None,
+    tags: Optional[List[str]] = None,
+    thumbnail: Optional[str] = None,
+):
+    conn = get_connection()
+    cur = conn.cursor()
+    fields = []
+    params = []
+    if title is not None:
+        fields.append("title = ?")
+        params.append(title)
+    if description is not None:
+        fields.append("description = ?")
+        params.append(description[:1500])
+    if tags is not None:
+        fields.append("tags_json = ?")
+        params.append(json.dumps(tags, ensure_ascii=False))
+    if thumbnail is not None:
+        fields.append("thumbnail = ?")
+        params.append(thumbnail)
+    if fields:
+        params.append(video_id)
+        cur.execute(f"UPDATE my_channel_videos SET {', '.join(fields)} WHERE video_id = ?", params)
+        conn.commit()
+    conn.close()

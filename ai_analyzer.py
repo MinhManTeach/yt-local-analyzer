@@ -1012,3 +1012,95 @@ Trả về DUY NHẤT JSON hợp lệ dạng object mapping `competitor_channel_
         for k, v in (parsed.items() if isinstance(parsed, dict) else [])
         if str(v) in valid_my_ids
     }
+
+
+def generate_ai_thumbnail(
+    api_key: str,
+    title: str,
+    concept: str,
+    thumbnail_text: str = "",
+    preferred_model: str = "",
+) -> Tuple[bytes, str, str]:
+    """
+    Sinh ảnh bìa YouTube tỷ lệ 16:9 bằng Gemini Image Generation / Imagen.
+    Trả về (image_bytes, mime_type, model_used).
+    """
+    client = genai.Client(api_key=api_key)
+
+    text_instruction = (
+        f'Include bold, ultra-legible, high-contrast display text "{thumbnail_text.strip()}" positioned cleanly with a dark stroke/shadow so it pops on small mobile screens.'
+        if thumbnail_text.strip()
+        else "Do NOT include any text or letters in the image; focus purely on dramatic visual storytelling."
+    )
+    prompt = (
+        f"Create a professional, click-worthy 16:9 YouTube video thumbnail.\n"
+        f"Video title context: {title}\n"
+        f"Visual concept: {concept or title}\n"
+        f"{text_instruction}\n"
+        f"Style: vibrant cinematic lighting, strong foreground/background separation, rule-of-thirds focal subject, "
+        f"crisp details, high contrast, no watermarks, no YouTube play button or UI elements."
+    )
+
+    # 1) Thử nhóm model Gemini Image (generate_content với response_modalities=["IMAGE"])
+    gemini_img_models = []
+    if preferred_model and "imagen" not in preferred_model.lower():
+        gemini_img_models.append(preferred_model)
+    for m in ("gemini-2.5-flash-image", "gemini-3.1-flash-image-preview", "gemini-2.0-flash-exp-image-generation"):
+        if m not in gemini_img_models:
+            gemini_img_models.append(m)
+
+    last_err = None
+    for mdl in gemini_img_models:
+        try:
+            cfg_kwargs = {"response_modalities": ["IMAGE"]}
+            if hasattr(types, "ImageConfig"):
+                cfg_kwargs["image_config"] = types.ImageConfig(aspect_ratio="16:9")
+            resp = client.models.generate_content(
+                model=mdl,
+                contents=prompt,
+                config=types.GenerateContentConfig(**cfg_kwargs),
+            )
+            for cand in (resp.candidates or []):
+                content = getattr(cand, "content", None)
+                for part in (getattr(content, "parts", None) or []):
+                    inline = getattr(part, "inline_data", None)
+                    if inline and getattr(inline, "data", None):
+                        raw = inline.data
+                        if isinstance(raw, str):
+                            raw = base64.b64decode(raw)
+                        mime = getattr(inline, "mime_type", None) or "image/png"
+                        return raw, mime, mdl
+        except Exception as exc:
+            last_err = exc
+
+    # 2) Fallback sang Imagen (generate_images)
+    imagen_models = []
+    if preferred_model and "imagen" in preferred_model.lower():
+        imagen_models.append(preferred_model)
+    for m in ("imagen-3.0-generate-002", "imagen-4.0-generate-001"):
+        if m not in imagen_models:
+            imagen_models.append(m)
+
+    for mdl in imagen_models:
+        try:
+            resp = client.models.generate_images(
+                model=mdl,
+                prompt=prompt,
+                config=types.GenerateImagesConfig(
+                    number_of_images=1,
+                    aspect_ratio="16:9",
+                    output_mime_type="image/jpeg",
+                ),
+            )
+            gen_imgs = getattr(resp, "generated_images", None) or []
+            if gen_imgs and getattr(gen_imgs[0], "image", None):
+                img_obj = gen_imgs[0].image
+                img_bytes = getattr(img_obj, "image_bytes", None)
+                if img_bytes:
+                    return img_bytes, "image/jpeg", mdl
+        except Exception as exc:
+            last_err = exc
+
+    raise RuntimeError(
+        f"Không thể tạo ảnh bìa bằng AI (API Key có thể chưa hỗ trợ model tạo ảnh hoặc hết hạn mức): {last_err}"
+    )
