@@ -945,6 +945,7 @@ Trả về DUY NHẤT JSON hợp lệ (tiếng Việt) theo mẫu:
     {{
       "label": "Phương án 1 — tên góc tiếp cận (VD: Tò mò / Con số / Nghịch lý)",
       "title": "Tiêu đề mới",
+      "description": "Đoạn mô tả video mới chuẩn SEO (350-550 ký tự): 2 dòng đầu chứa từ khóa chính kích hoạt Tam Giác Vàng + tóm tắt nội dung hấp dẫn + lời kêu gọi bình luận/đăng ký + 3-4 #hashtag cuối bài.",
       "thumbnail_concept": "Mô tả ảnh bìa mới chi tiết: bối cảnh, vật thể/nhân vật, màu chủ đạo, bố cục",
       "thumbnail_text": "2-4 chữ đặt lên ảnh",
       "tags": ["tag1", "tag2", "tag3", "tag4", "tag5", "tag6", "tag7", "tag8"],
@@ -1041,65 +1042,103 @@ def generate_ai_thumbnail(
         f"crisp details, high contrast, no watermarks, no YouTube play button or UI elements."
     )
 
-    # 1) Thử nhóm model Gemini Image (generate_content với response_modalities=["IMAGE"])
+    # 1) Ưu tiên nhóm model mới nhất & chất lượng cao nhất (Nano Banana Pro / Nano Banana 2)
     gemini_img_models = []
     if preferred_model and "imagen" not in preferred_model.lower():
         gemini_img_models.append(preferred_model)
-    for m in ("gemini-2.5-flash-image", "gemini-3.1-flash-image-preview", "gemini-2.0-flash-exp-image-generation"):
+    for m in (
+        "gemini-3-pro-image-preview",
+        "gemini-3.1-flash-image-preview",
+        "gemini-2.5-flash-image",
+        "gemini-2.0-flash-exp-image-generation",
+    ):
         if m not in gemini_img_models:
             gemini_img_models.append(m)
 
+    def _fit_youtube_limit(raw_bytes: bytes, mime_type: str) -> Tuple[bytes, str]:
+        """YouTube giới hạn thumbnail <= 2MB; tự nén sang JPEG chất lượng cao nếu vượt."""
+        if len(raw_bytes) <= int(1.9 * 1024 * 1024):
+            return raw_bytes, mime_type
+        try:
+            import io
+            from PIL import Image
+            img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+            img.thumbnail((1280, 720))
+            for q in (90, 82, 74):
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=q, optimize=True)
+                data = buf.getvalue()
+                if len(data) <= int(1.95 * 1024 * 1024):
+                    return data, "image/jpeg"
+        except Exception:
+            pass
+        return raw_bytes, mime_type
+
     last_err = None
-    for mdl in gemini_img_models:
-        try:
-            cfg_kwargs = {"response_modalities": ["IMAGE"]}
-            if hasattr(types, "ImageConfig"):
-                cfg_kwargs["image_config"] = types.ImageConfig(aspect_ratio="16:9")
-            resp = client.models.generate_content(
-                model=mdl,
-                contents=prompt,
-                config=types.GenerateContentConfig(**cfg_kwargs),
-            )
-            for cand in (resp.candidates or []):
-                content = getattr(cand, "content", None)
-                for part in (getattr(content, "parts", None) or []):
-                    inline = getattr(part, "inline_data", None)
-                    if inline and getattr(inline, "data", None):
-                        raw = inline.data
-                        if isinstance(raw, str):
-                            raw = base64.b64decode(raw)
-                        mime = getattr(inline, "mime_type", None) or "image/png"
-                        return raw, mime, mdl
-        except Exception as exc:
-            last_err = exc
+    # Nếu người dùng chọn đích danh Imagen, chạy Imagen trước
+    run_imagen_first = bool(preferred_model and "imagen" in preferred_model.lower())
 
-    # 2) Fallback sang Imagen (generate_images)
-    imagen_models = []
-    if preferred_model and "imagen" in preferred_model.lower():
-        imagen_models.append(preferred_model)
-    for m in ("imagen-3.0-generate-002", "imagen-4.0-generate-001"):
-        if m not in imagen_models:
-            imagen_models.append(m)
+    def _try_gemini_models():
+        nonlocal last_err
+        for mdl in gemini_img_models:
+            try:
+                cfg_kwargs = {"response_modalities": ["IMAGE"]}
+                if hasattr(types, "ImageConfig"):
+                    cfg_kwargs["image_config"] = types.ImageConfig(aspect_ratio="16:9")
+                resp = client.models.generate_content(
+                    model=mdl,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(**cfg_kwargs),
+                )
+                for cand in (resp.candidates or []):
+                    content = getattr(cand, "content", None)
+                    for part in (getattr(content, "parts", None) or []):
+                        inline = getattr(part, "inline_data", None)
+                        if inline and getattr(inline, "data", None):
+                            raw = inline.data
+                            if isinstance(raw, str):
+                                raw = base64.b64decode(raw)
+                            mime = getattr(inline, "mime_type", None) or "image/png"
+                            raw, mime = _fit_youtube_limit(raw, mime)
+                            return raw, mime, mdl
+            except Exception as exc:
+                last_err = exc
+        return None
 
-    for mdl in imagen_models:
-        try:
-            resp = client.models.generate_images(
-                model=mdl,
-                prompt=prompt,
-                config=types.GenerateImagesConfig(
-                    number_of_images=1,
-                    aspect_ratio="16:9",
-                    output_mime_type="image/jpeg",
-                ),
-            )
-            gen_imgs = getattr(resp, "generated_images", None) or []
-            if gen_imgs and getattr(gen_imgs[0], "image", None):
-                img_obj = gen_imgs[0].image
-                img_bytes = getattr(img_obj, "image_bytes", None)
-                if img_bytes:
-                    return img_bytes, "image/jpeg", mdl
-        except Exception as exc:
-            last_err = exc
+    def _try_imagen_models():
+        nonlocal last_err
+        imagen_models = []
+        if preferred_model and "imagen" in preferred_model.lower():
+            imagen_models.append(preferred_model)
+        for m in ("imagen-4.0-ultra-generate-001", "imagen-4.0-generate-001", "imagen-3.0-generate-002"):
+            if m not in imagen_models:
+                imagen_models.append(m)
+        for mdl in imagen_models:
+            try:
+                resp = client.models.generate_images(
+                    model=mdl,
+                    prompt=prompt,
+                    config=types.GenerateImagesConfig(
+                        number_of_images=1,
+                        aspect_ratio="16:9",
+                        output_mime_type="image/jpeg",
+                    ),
+                )
+                gen_imgs = getattr(resp, "generated_images", None) or []
+                if gen_imgs and getattr(gen_imgs[0], "image", None):
+                    img_obj = gen_imgs[0].image
+                    img_bytes = getattr(img_obj, "image_bytes", None)
+                    if img_bytes:
+                        img_bytes, mime = _fit_youtube_limit(img_bytes, "image/jpeg")
+                        return img_bytes, mime, mdl
+            except Exception as exc:
+                last_err = exc
+        return None
+
+    for runner in ((_try_imagen_models, _try_gemini_models) if run_imagen_first else (_try_gemini_models, _try_imagen_models)):
+        res = runner()
+        if res:
+            return res
 
     raise RuntimeError(
         f"Không thể tạo ảnh bìa bằng AI (API Key có thể chưa hỗ trợ model tạo ảnh hoặc hết hạn mức): {last_err}"

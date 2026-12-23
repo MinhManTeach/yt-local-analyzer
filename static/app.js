@@ -3389,12 +3389,20 @@
             </div>
             <p class="text-[11px] text-slate-300 leading-relaxed">${esc(o.thumbnail_concept || "")}</p>
           </div>
+          ${o.description ? `
+          <div class="p-2 rounded bg-[#0b101b] border border-emerald-500/20 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-semibold uppercase text-emerald-400">Mô tả mới chuẩn SEO</span>
+              <button type="button" class="diag-copy px-1.5 py-0.5 rounded bg-[#172033] hover:bg-[#0066ff] text-[10px] text-slate-200 transition" data-copy="${esc(o.description)}">Copy mô tả</button>
+            </div>
+            <p class="text-[11px] text-slate-300 whitespace-pre-line leading-relaxed">${esc(o.description)}</p>
+          </div>` : ""}
           <p class="text-[11px] text-slate-400"><span class="text-slate-300 font-medium">Lý do:</span> ${esc(o.why || "")}</p>
           <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-[#1f2a40]">
             <span class="text-[10px] text-slate-500 font-mono truncate">${esc(tags)}</span>
             <div class="flex flex-wrap gap-1.5 shrink-0">
               <button type="button" class="diag-fill-opt px-2 py-0.5 rounded bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300 hover:text-white transition"
-                data-title="${esc(o.title || "")}" data-tags="${esc(tags)}" data-concept="${esc(o.thumbnail_concept || "")}" data-ttext="${esc(o.thumbnail_text || "")}">Nạp sửa YT</button>
+                data-title="${esc(o.title || "")}" data-desc="${esc(o.description || "")}" data-tags="${esc(tags)}" data-concept="${esc(o.thumbnail_concept || "")}" data-ttext="${esc(o.thumbnail_text || "")}">Nạp sửa YT</button>
               <button type="button" class="diag-gen-thumb px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-600 border border-amber-500/35 text-[10px] font-semibold text-amber-300 hover:text-white transition"
                 data-title="${esc(o.title || "")}" data-concept="${esc(o.thumbnail_concept || "")}" data-ttext="${esc(o.thumbnail_text || "")}">Tạo ảnh bìa AI</button>
               <button type="button" class="diag-copy px-2 py-0.5 rounded bg-[#172033] hover:bg-[#0066ff] text-[10px] text-slate-200 transition" data-copy="${esc(o.title || "")}">Copy tiêu đề</button>
@@ -3444,11 +3452,12 @@
     panel.querySelectorAll(".diag-fill-opt").forEach((b) => {
       b.addEventListener("click", () => {
         if ($("ytEditTitle")) $("ytEditTitle").value = b.dataset.title || "";
+        if ($("ytEditDesc") && b.dataset.desc) $("ytEditDesc").value = b.dataset.desc;
         if ($("ytEditTags")) $("ytEditTags").value = b.dataset.tags || "";
         if ($("ytThumbConcept")) $("ytThumbConcept").value = b.dataset.concept || "";
         if ($("ytThumbText")) $("ytThumbText").value = b.dataset.ttext || "";
         $("ytDirectEditorMount")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        toast("Đã nạp Tiêu đề, Tags & Concept ảnh bìa vào trình sửa YouTube!", "info");
+        toast("Đã nạp Tiêu đề, Mô tả, Tags & Concept ảnh bìa vào trình sửa YouTube!", "info");
       });
     });
     panel.querySelectorAll(".diag-gen-thumb").forEach((b) => {
@@ -3533,6 +3542,15 @@
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <select id="ytThumbModelSelect" aria-label="Chọn model tạo ảnh bìa"
+              class="px-2.5 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] text-xs text-slate-200">
+              <option value="">Tự động (Mới nhất / Chất lượng cao nhất)</option>
+              <option value="gemini-3-pro-image-preview">Nano Banana Pro (gemini-3-pro-image-preview)</option>
+              <option value="gemini-3.1-flash-image-preview">Nano Banana 2 (gemini-3.1-flash-image-preview)</option>
+              <option value="imagen-4.0-ultra-generate-001">Imagen 4 Ultra (imagen-4.0-ultra-generate-001)</option>
+              <option value="imagen-4.0-generate-001">Imagen 4 (imagen-4.0-generate-001)</option>
+              <option value="gemini-2.5-flash-image">Gemini 2.5 Flash Image</option>
+            </select>
             <button type="button" id="ytGenThumbBtn" class="px-3.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white transition">
               Tạo Thumbnail AI (16:9)
             </button>
@@ -3687,6 +3705,7 @@
           title: title || "YouTube Video",
           thumbnail_concept: ($("ytThumbConcept")?.value || "").trim(),
           thumbnail_text: ($("ytThumbText")?.value || "").trim(),
+          image_model: ($("ytThumbModelSelect")?.value || "").trim(),
           api_key: getStoredApiKey(),
         }),
       });
