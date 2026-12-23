@@ -6,34 +6,34 @@
   <title>Trạm Phân Tích YouTube — Nghiên Cứu Đối Thủ, Từ Khóa & Tối Ưu Kênh</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
 </head>
 <body class="min-h-screen flex flex-col lg:flex-row">
 
   <!-- Thanh điều hướng bên trái (100% Tiếng Việt trực quan) -->
-  <aside id="sidebar" class="w-full lg:w-64 lg:min-h-screen bg-[#0d1320] border-b lg:border-b-0 lg:border-r border-[#1f2a40] flex flex-col shrink-0">
-    <div class="h-16 px-4 flex items-center justify-between border-b border-[#1f2a40]">
+  <aside id="sidebar" class="w-full lg:w-[17rem] lg:h-screen lg:sticky lg:top-0 lg:overflow-y-auto bg-[var(--bg-sidebar)] border-b lg:border-b-0 lg:border-r border-[var(--border-subtle)] flex flex-col shrink-0">
+    <div class="h-16 px-4 flex items-center justify-between border-b border-[var(--border-subtle)]">
       <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-lg bg-[#0066ff] flex items-center justify-center text-white font-bold text-sm tracking-tight">
+        <div class="w-8 h-8 rounded-lg bg-[var(--brand-blue)] flex items-center justify-center text-white font-bold text-sm tracking-tight">
           YT
         </div>
         <div>
           <div class="text-sm font-bold text-slate-100 leading-tight">Trạm Phân Tích YT</div>
-          <div class="text-[11px] text-slate-400">Nghiên cứu & Tăng trưởng Kênh</div>
+          <div class="text-xs text-slate-400">Nghiên cứu & Tăng trưởng Kênh</div>
         </div>
       </div>
-      <button id="mobileMenuBtn" aria-label="Mở danh mục tính năng" class="lg:hidden p-2 rounded-md text-slate-300 hover:bg-[#172033]">
+      <button id="mobileMenuBtn" aria-label="Mở danh mục tính năng" class="lg:hidden p-2 rounded-md text-slate-300 hover:bg-[var(--bg-elevated)]">
         <i data-lucide="menu" class="w-5 h-5"></i>
       </button>
     </div>
 
     <nav id="navContainer" class="hidden lg:flex flex-col flex-1 p-3 gap-1">
-      <div class="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+      <div class="px-2.5 pt-1 pb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
         Nghiên cứu Đối thủ & Từ khóa
       </div>
       <button class="nav-btn active" data-view="outliers">
@@ -55,10 +55,10 @@
       <button class="nav-btn" data-view="audit">
         <i data-lucide="pie-chart" class="w-4 h-4 shrink-0"></i>
         <span>Kiểm Toán Kênh Đối Thủ</span>
-        <span class="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">MỚI</span>
+        <span class="ml-auto text-xs font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">MỚI</span>
       </button>
 
-      <div class="px-2.5 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+      <div class="px-2.5 pt-4 pb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
         Sáng tạo & Tối ưu bằng AI
       </div>
       <button class="nav-btn" data-view="ideas">
@@ -74,28 +74,28 @@
         <span>Phân Tích Mở Đầu & Ảnh Bìa</span>
       </button>
 
-      <div class="px-2.5 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+      <div class="px-2.5 pt-4 pb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
         Theo dõi Tăng trưởng
       </div>
       <button class="nav-btn" data-view="my-channel">
         <i data-lucide="user-check" class="w-4 h-4 shrink-0"></i>
         <span>Kênh Của Tôi & Tối Ưu</span>
-        <span class="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30">MỚI</span>
+        <span class="ml-auto text-xs font-semibold px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30">MỚI</span>
       </button>
       <button class="nav-btn" data-view="channels">
         <i data-lucide="activity" class="w-4 h-4 shrink-0"></i>
         <span>Quản Lý Kênh & Quét Tự Động</span>
       </button>
 
-      <div class="mt-auto pt-4 border-t border-[#1f2a40] space-y-2">
-        <div id="sidebarSchedCard" class="p-2.5 rounded-lg bg-[#111726] border border-[#1f2a40] text-xs">
+      <div class="mt-auto pt-4 border-t border-[var(--border-subtle)] space-y-2">
+        <div id="sidebarSchedCard" class="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs">
           <div class="flex items-center justify-between">
             <span class="text-slate-400 font-medium">Quét tự động ngầm</span>
-            <span id="schedDot" class="inline-flex items-center gap-1 text-[11px] text-slate-400">
+            <span id="schedDot" class="inline-flex items-center gap-1 text-xs text-slate-400">
               <span class="w-2 h-2 rounded-full bg-slate-500"></span> Đang tắt
             </span>
           </div>
-          <div id="schedSubtext" class="mt-1 text-[11px] text-slate-500 truncate">
+          <div id="schedSubtext" class="mt-1 text-xs text-slate-400 truncate">
             Vào Quản lý kênh để bật
           </div>
         </div>
@@ -106,7 +106,7 @@
   <!-- Khu vực làm việc chính -->
   <div class="flex-1 flex flex-col min-w-0">
     <!-- Thanh tiêu đề trên cùng -->
-    <header class="h-16 px-4 lg:px-6 bg-[#0d1320]/90 backdrop-blur border-b border-[#1f2a40] flex items-center justify-between gap-3 sticky top-0 z-20">
+    <header class="h-16 px-4 lg:px-6 bg-[var(--bg-app)]/90 backdrop-blur border-b border-[var(--border-subtle)] flex items-center justify-between gap-3 sticky top-0 z-20">
       <div class="min-w-0">
         <h1 id="pageTitle" class="text-base lg:text-lg font-semibold text-slate-100 truncate">
           Video Đột Phá & Phân Tích Đối Thủ
@@ -114,22 +114,22 @@
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
-        <button id="headerGoogleBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+        <button id="headerGoogleBtn" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
           <i data-lucide="user-circle" class="w-3.5 h-3.5 text-amber-400"></i>
           <span id="headerGoogleLabel" class="hidden sm:inline">Đăng nhập Google</span>
         </button>
 
-        <button id="quickAddChannelBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+        <button id="quickAddChannelBtn" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
           <i data-lucide="plus" class="w-3.5 h-3.5 text-blue-400"></i>
           <span class="hidden sm:inline">Thêm kênh đối thủ</span>
         </button>
 
-        <button id="quickRefreshBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+        <button id="quickRefreshBtn" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-emerald-400"></i>
           <span class="hidden sm:inline">Cập nhật lượt xem/giờ</span>
         </button>
 
-        <button id="openAiConfigBtn" class="px-3 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-medium text-white flex items-center gap-1.5 transition">
+        <button id="openAiConfigBtn" class="px-3 py-1.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-medium text-white flex items-center gap-1.5 transition">
           <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
           <span>Khóa kết nối AI</span>
           <span id="apiKeyStatusBadge" class="w-2 h-2 rounded-full bg-amber-300" title="Trạng thái khóa kết nối AI"></span>
@@ -150,8 +150,8 @@
               <span>Tổng video đang lọc</span>
               <i data-lucide="video" class="w-4 h-4 text-blue-400"></i>
             </div>
-            <div id="kpiTotalVideos" class="mt-2 text-2xl font-bold text-slate-100 font-mono-num">0</div>
-            <div id="kpiChannelCount" class="mt-1 text-[11px] text-slate-500">0 kênh đang theo dõi</div>
+            <div id="kpiTotalVideos" class="mt-2 text-xl xl:text-3xl font-extrabold text-slate-100 font-mono-num">0</div>
+            <div id="kpiChannelCount" class="mt-1 text-xs text-slate-400">0 kênh đang theo dõi</div>
           </div>
 
           <div class="panel p-4">
@@ -159,8 +159,8 @@
               <span>Độ Đột Phá Cao Nhất</span>
               <i data-lucide="trending-up" class="w-4 h-4 text-emerald-400"></i>
             </div>
-            <div id="kpiMaxOutlier" class="mt-2 text-2xl font-bold text-emerald-400 font-mono-num">0.00 lần</div>
-            <div class="mt-1 text-[11px] text-slate-500">Gấp bao nhiêu lần mức bình thường của kênh</div>
+            <div id="kpiMaxOutlier" class="mt-2 text-xl xl:text-3xl font-extrabold text-emerald-400 font-mono-num">0.00 lần</div>
+            <div class="mt-1 text-xs text-slate-400">Gấp bao nhiêu lần mức bình thường của kênh</div>
           </div>
 
           <div class="panel p-4">
@@ -168,8 +168,8 @@
               <span>Tăng Nhanh Nhất (Xem/giờ)</span>
               <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>
             </div>
-            <div id="kpiMaxVph" class="mt-2 text-2xl font-bold text-amber-400 font-mono-num">0/giờ</div>
-            <div class="mt-1 text-[11px] text-slate-500">Tốc độ tăng lượt xem trung bình mỗi giờ</div>
+            <div id="kpiMaxVph" class="mt-2 text-xl xl:text-3xl font-extrabold text-amber-400 font-mono-num">0/giờ</div>
+            <div class="mt-1 text-xs text-slate-400">Tốc độ tăng lượt xem trung bình mỗi giờ</div>
           </div>
 
           <div class="panel p-4">
@@ -177,18 +177,18 @@
               <span>Lượt Xem Trung Vị Kênh</span>
               <i data-lucide="bar-chart-3" class="w-4 h-4 text-cyan-400"></i>
             </div>
-            <div id="kpiMedianViews" class="mt-2 text-2xl font-bold text-slate-100 font-mono-num">0</div>
-            <div class="mt-1 text-[11px] text-slate-500">Mốc chuẩn để đo video vượt trội</div>
+            <div id="kpiMedianViews" class="mt-2 text-xl xl:text-3xl font-extrabold text-slate-100 font-mono-num">0</div>
+            <div class="mt-1 text-xs text-slate-400">Mốc chuẩn để đo video vượt trội</div>
           </div>
         </div>
 
         <!-- Thanh công cụ tìm kiếm & lọc -->
-        <div class="panel p-3.5 flex flex-col lg:flex-row lg:items-center gap-3">
-          <div class="flex-1 relative">
+        <div class="panel p-3 flex flex-wrap items-center gap-2.5">
+          <div class="flex-1 min-w-[16rem] relative">
             <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
             <input id="filterSearchInput" name="video_filter_query" type="search" autocomplete="off" data-lpignore="true"
               aria-label="Tìm kiếm tiêu đề video" placeholder="Tìm theo từ khóa trong tiêu đề hoặc tên kênh..."
-              class="w-full pl-9 pr-8 py-2 rounded-md bg-[#0b101b] border border-[#1f2a40] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+              class="w-full pl-9 pr-8 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-400" />
             <button id="clearSearchFilterBtn" type="button" title="Xóa từ khóa tìm kiếm"
               class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs px-1">
               ✕
@@ -197,12 +197,12 @@
 
           <div class="flex flex-wrap items-center gap-2.5">
             <select id="filterChannelSelect" aria-label="Lọc theo kênh"
-              class="px-3 py-2 rounded-md bg-[#0b101b] border border-[#1f2a40] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
+              class="w-full sm:w-52 px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
               <option value="ALL">Tất cả các kênh</option>
             </select>
 
             <select id="filterMinOutlier" aria-label="Mức độ đột phá tối thiểu"
-              class="px-3 py-2 rounded-md bg-[#0b101b] border border-[#1f2a40] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
+              class="px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
               <option value="0">Mọi video (≥ 0 lần)</option>
               <option value="1" selected>Trên mức trung bình (≥ 1.0 lần)</option>
               <option value="1.5">Video đột phá (≥ 1.5 lần)</option>
@@ -212,14 +212,14 @@
             </select>
 
             <select id="filterSortSelect" aria-label="Sắp xếp theo"
-              class="px-3 py-2 rounded-md bg-[#0b101b] border border-[#1f2a40] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
+              class="px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
               <option value="outlier">Độ đột phá (Cao → Thấp)</option>
               <option value="vph">Tốc độ tăng (Lượt xem/giờ)</option>
               <option value="views">Tổng lượt xem</option>
             </select>
 
-            <div class="inline-flex rounded-md bg-[#0b101b] border border-[#1f2a40] p-0.5">
-              <button id="modeGridBtn" class="px-2.5 py-1.5 rounded text-xs font-medium bg-[#172033] text-white flex items-center gap-1" title="Xem dạng lưới ảnh bìa">
+            <div class="inline-flex rounded-md bg-[var(--bg-input)] border border-[var(--border-subtle)] p-0.5">
+              <button id="modeGridBtn" class="px-2.5 py-1.5 rounded text-xs font-medium bg-[var(--bg-elevated)] text-white flex items-center gap-1" title="Xem dạng lưới ảnh bìa">
                 <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i> Lưới ảnh
               </button>
               <button id="modeTableBtn" class="px-2.5 py-1.5 rounded text-xs font-medium text-slate-400 hover:text-slate-200 flex items-center gap-1" title="Xem dạng bảng số liệu">
@@ -227,7 +227,7 @@
               </button>
             </div>
 
-            <button id="exportOutliersCsvBtn" type="button" class="px-3 py-2 rounded-md bg-[#172033] hover:bg-[#22304c] border border-[#283652] text-xs font-medium text-emerald-300 flex items-center gap-1.5 transition" title="Xuất danh sách đang lọc ra tệp Excel CSV">
+            <button id="exportOutliersCsvBtn" type="button" class="px-3 py-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-emerald-300 flex items-center gap-1.5 transition" title="Xuất danh sách đang lọc ra tệp Excel CSV">
               <i data-lucide="download" class="w-3.5 h-3.5"></i>
               <span>Tải Excel (CSV)</span>
             </button>
@@ -243,10 +243,10 @@
             Hãy bấm thêm một kênh đối thủ (ví dụ: <code class="text-blue-400">@Kurzgesagt</code>, <code class="text-blue-400">@Veritasium</code>, <code class="text-blue-400">@AstrumSpace</code>) hoặc giảm mức lọc Độ đột phá xuống.
           </p>
           <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <button id="resetOutliersFilterBtn" type="button" class="px-4 py-2 rounded-md bg-[#172033] hover:bg-[#22304c] border border-[#283652] text-sm font-medium text-slate-200">
+            <button id="resetOutliersFilterBtn" type="button" class="px-4 py-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-sm font-medium text-slate-200">
               Xóa bộ lọc &amp; hiện tất cả
             </button>
-            <button id="emptyAddChannelCta" class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-medium text-white">
+            <button id="emptyAddChannelCta" class="px-4 py-2 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-sm font-medium text-white">
               + Thêm kênh đối thủ đầu tiên
             </button>
           </div>
@@ -258,7 +258,7 @@
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse text-sm">
               <thead>
-                <tr class="border-b border-[#1f2a40] bg-[#0d1320] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <tr class="border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] text-xs font-semibold uppercase tracking-wider text-slate-400">
                   <th class="py-3 px-4">Video</th>
                   <th class="py-3 px-3">Kênh</th>
                   <th class="py-3 px-3 text-right">Độ đột phá</th>
@@ -268,7 +268,7 @@
                   <th class="py-3 px-4 text-right">Công cụ phân tích</th>
                 </tr>
               </thead>
-              <tbody id="outliersTableBody" class="divide-y divide-[#1f2a40]"></tbody>
+              <tbody id="outliersTableBody" class="divide-y divide-[var(--border-subtle)]"></tbody>
             </table>
           </div>
         </div>
@@ -285,7 +285,7 @@
               <p class="text-xs text-slate-400">Quét trực tiếp trang đầu kết quả tìm kiếm YouTube để tìm ra những chủ đề nhiều người xem nhưng ít kênh lớn độc chiếm.</p>
             </div>
             <label class="inline-flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none">
-              <input id="kwForceRefreshCheck" type="checkbox" class="rounded bg-[#0b101b] border-[#2d3c59] text-blue-500 focus:ring-0" />
+              <input id="kwForceRefreshCheck" type="checkbox" class="rounded bg-[var(--bg-input)] border-[var(--border-strong)] text-blue-500 focus:ring-0" />
               <span>Quét dữ liệu mới nhất từ YouTube</span>
             </label>
           </div>
@@ -293,11 +293,11 @@
           <form id="kwSearchForm" class="flex flex-col sm:flex-row gap-2.5">
             <div class="flex-1 relative">
               <i data-lucide="compass" class="w-4 h-4 text-blue-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-              <input id="kwSearchInput" type="text" required placeholder="Nhập từ khóa hoặc chủ đề bạn định làm video (VD: hố đen vũ trụ, kính viễn vọng james webb, black hole...)"
-                class="w-full pl-10 pr-4 py-2.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+              <input id="kwSearchInput" aria-label="Từ khóa hoặc chủ đề video" type="text" required placeholder="Nhập từ khóa hoặc chủ đề bạn định làm video (VD: hố đen vũ trụ, kính viễn vọng james webb, black hole...)"
+                class="w-full pl-10 pr-4 py-2.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-400" />
             </div>
             <button id="kwSearchBtn" type="submit"
-              class="px-5 py-2.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-semibold text-white flex items-center justify-center gap-2 transition shrink-0">
+              class="px-5 py-2.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-sm font-semibold text-white flex items-center justify-center gap-2 transition shrink-0">
               <i data-lucide="search" class="w-4 h-4"></i>
               <span>Chấm Điểm Từ Khóa</span>
             </button>
@@ -327,7 +327,7 @@
                 </svg>
                 <div class="absolute inset-x-0 bottom-0 flex flex-col items-center">
                   <span id="kwOverallScoreNum" class="text-3xl font-bold text-slate-100 font-mono-num">0</span>
-                  <span class="text-[11px] text-slate-500">/ 100 điểm</span>
+                  <span class="text-xs text-slate-400">/ 100 điểm</span>
                 </div>
               </div>
               <div id="kwVerdictBadge" class="mt-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
@@ -342,9 +342,9 @@
                   <span id="kwDemandNum" class="font-bold font-mono-num text-emerald-400">0/100</span>
                 </div>
                 <div class="w-full h-2.5 rounded-full bg-[#1a2438] overflow-hidden">
-                  <div id="kwDemandBar" class="h-full rounded-full bg-emerald-500 transition-all duration-500" style="width: 0%"></div>
+                  <div id="kwDemandBar" class="h-full rounded-full bg-emerald-500 transition-[width] duration-500" style="width: 0%"></div>
                 </div>
-                <p class="mt-1 text-[11px] text-slate-500">Điểm càng cao nghĩa là khán giả xem chủ đề này càng đông.</p>
+                <p class="mt-1 text-xs text-slate-400">Điểm càng cao nghĩa là khán giả xem chủ đề này càng đông.</p>
               </div>
 
               <div>
@@ -353,27 +353,27 @@
                   <span id="kwCompNum" class="font-bold font-mono-num text-amber-400">0/100</span>
                 </div>
                 <div class="w-full h-2.5 rounded-full bg-[#1a2438] overflow-hidden">
-                  <div id="kwCompBar" class="h-full rounded-full bg-amber-500 transition-all duration-500" style="width: 0%"></div>
+                  <div id="kwCompBar" class="h-full rounded-full bg-amber-500 transition-[width] duration-500" style="width: 0%"></div>
                 </div>
-                <p class="mt-1 text-[11px] text-slate-500">Điểm càng thấp thì kênh mới càng dễ chen chân lên trang nhất.</p>
+                <p class="mt-1 text-xs text-slate-400">Điểm càng thấp thì kênh mới càng dễ chen chân lên trang nhất.</p>
               </div>
             </div>
 
             <div class="panel p-5 lg:col-span-4 grid grid-cols-2 gap-3">
               <div class="panel-elevated p-3">
-                <div class="text-[11px] text-slate-400">Lượt xem Trung bình Top đầu</div>
+                <div class="text-xs text-slate-400">Lượt xem Trung bình Top đầu</div>
                 <div id="kwStatMedianViews" class="mt-1 text-lg font-bold text-slate-100 font-mono-num">0</div>
               </div>
               <div class="panel-elevated p-3">
-                <div class="text-[11px] text-slate-400">Video Cao Nhất</div>
+                <div class="text-xs text-slate-400">Video Cao Nhất</div>
                 <div id="kwStatMaxViews" class="mt-1 text-lg font-bold text-blue-400 font-mono-num">0</div>
               </div>
               <div class="panel-elevated p-3">
-                <div class="text-[11px] text-slate-400">Tỷ lệ Kênh Tích Xanh</div>
+                <div class="text-xs text-slate-400">Tỷ lệ Kênh Tích Xanh</div>
                 <div id="kwStatVerified" class="mt-1 text-lg font-bold text-slate-100 font-mono-num">0%</div>
               </div>
               <div class="panel-elevated p-3">
-                <div class="text-[11px] text-slate-400">Độ dài Video Trung bình</div>
+                <div class="text-xs text-slate-400">Độ dài Video Trung bình</div>
                 <div id="kwStatDuration" class="mt-1 text-lg font-bold text-slate-100 font-mono-num">0 phút</div>
               </div>
             </div>
@@ -389,12 +389,12 @@
                 <div id="kwAutocompleteList" class="mt-2.5 flex flex-wrap gap-2"></div>
               </div>
 
-              <div class="pt-3 border-t border-[#1f2a40]">
+              <div class="pt-3 border-t border-[var(--border-subtle)]">
                 <h3 class="text-sm font-semibold text-slate-100 mb-2.5">Chủ đề Ngách Mở Rộng Đang Hút Nhiều Lượt Xem</h3>
                 <div class="overflow-x-auto">
                   <table class="w-full text-left text-xs">
                     <thead>
-                      <tr class="text-slate-400 border-b border-[#1f2a40]">
+                      <tr class="text-slate-400 border-b border-[var(--border-subtle)]">
                         <th class="py-2 pr-2">Cụm từ ngách con</th>
                         <th class="py-2 px-2 text-right">Số video</th>
                         <th class="py-2 px-2 text-right">Lượt xem TB</th>
@@ -417,14 +417,14 @@
           </div>
 
           <div class="panel overflow-hidden">
-            <div class="px-4 py-3 border-b border-[#1f2a40] flex items-center justify-between">
+            <div class="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
               <h3 class="text-sm font-semibold text-slate-100">Danh Sách Video Đang Xếp Hạng Trang Đầu</h3>
               <span id="kwVideoCountLabel" class="text-xs text-slate-400">0 video</span>
             </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left text-sm">
                 <thead>
-                  <tr class="border-b border-[#1f2a40] bg-[#0d1320] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <tr class="border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <th class="py-2.5 px-4">Hạng</th>
                     <th class="py-2.5 px-3">Video</th>
                     <th class="py-2.5 px-3">Kênh</th>
@@ -433,7 +433,7 @@
                     <th class="py-2.5 px-4 text-right">Công cụ phân tích</th>
                   </tr>
                 </thead>
-                <tbody id="kwVideosTableBody" class="divide-y divide-[#1f2a40]"></tbody>
+                <tbody id="kwVideosTableBody" class="divide-y divide-[var(--border-subtle)]"></tbody>
               </table>
             </div>
           </div>
@@ -454,23 +454,23 @@
 
           <form id="generateIdeasForm" class="grid grid-cols-1 lg:grid-cols-12 gap-3">
             <div class="lg:col-span-5">
-              <label for="ideaFocusInput" class="block text-[11px] font-medium text-slate-400 mb-1">Định hướng chủ đề hoặc phong cách kênh (Tùy chọn)</label>
+              <label for="ideaFocusInput" class="block text-xs font-medium text-slate-400 mb-1">Định hướng chủ đề hoặc phong cách kênh (Tùy chọn)</label>
               <input id="ideaFocusInput" type="text" placeholder="VD: Khoa học vũ trụ dễ hiểu, giải mã bí ẩn hố đen, nghịch lý thời gian..."
-                class="w-full px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+                class="w-full px-3.5 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-400" />
             </div>
 
             <div class="lg:col-span-3">
-              <label for="ideaSourceChannelSelect" class="block text-[11px] font-medium text-slate-400 mb-1">Học từ nguồn kênh đối thủ</label>
+              <label for="ideaSourceChannelSelect" class="block text-xs font-medium text-slate-400 mb-1">Học từ nguồn kênh đối thủ</label>
               <select id="ideaSourceChannelSelect"
-                class="w-full px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
+                class="w-full px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
                 <option value="ALL">Tất cả kênh đối thủ</option>
               </select>
             </div>
 
             <div class="lg:col-span-2">
-              <label for="ideaLangSelect" class="block text-[11px] font-medium text-slate-400 mb-1">Ngôn ngữ tiêu đề</label>
+              <label for="ideaLangSelect" class="block text-xs font-medium text-slate-400 mb-1">Ngôn ngữ tiêu đề</label>
               <select id="ideaLangSelect"
-                class="w-full px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
+                class="w-full px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
                 <option value="Tiếng Việt">Tiếng Việt</option>
                 <option value="Song ngữ Anh - Việt">Song ngữ Anh - Việt</option>
                 <option value="English">Tiếng Anh</option>
@@ -479,25 +479,25 @@
 
             <div class="lg:col-span-2 flex items-end">
               <button id="generateIdeasBtn" type="submit"
-                class="w-full px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-semibold text-white flex items-center justify-center gap-1.5 transition">
+                class="w-full px-4 py-2 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-sm font-semibold text-white flex items-center justify-center gap-1.5 transition">
                 <i data-lucide="sparkles" class="w-4 h-4"></i>
                 <span>Tạo 8 Ý Tưởng</span>
               </button>
             </div>
           </form>
 
-          <div class="pt-2 border-t border-[#1f2a40] flex flex-wrap items-center gap-2">
+          <div class="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
             <button type="button" data-idea-tab="new" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-semibold bg-[#0066ff]/20 text-blue-300 border border-blue-500/30">
               Ý tưởng mới (<span id="ideaCountNew">0</span>)
             </button>
-            <button type="button" data-idea-tab="saved" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[#172033] text-slate-300 hover:text-white border border-transparent">
+            <button type="button" data-idea-tab="saved" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-elevated)] text-slate-300 hover:text-white border border-transparent">
               Đã lưu làm video (<span id="ideaCountSaved">0</span>)
             </button>
-            <button type="button" data-idea-tab="dismissed" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[#172033] text-slate-400 hover:text-white border border-transparent">
+            <button type="button" data-idea-tab="dismissed" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-elevated)] text-slate-400 hover:text-white border border-transparent">
               Đã bỏ qua (<span id="ideaCountDismissed">0</span>)
             </button>
 
-            <button id="exportIdeasMdBtn" type="button" class="ml-auto px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#22304c] border border-[#283652] text-xs font-medium text-emerald-300 flex items-center gap-1.5 transition">
+            <button id="exportIdeasMdBtn" type="button" class="ml-auto px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-emerald-300 flex items-center gap-1.5 transition">
               <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
               <span>Tải tệp ý tưởng (.md)</span>
             </button>
@@ -526,13 +526,13 @@
             </div>
 
             <div id="blueprintActiveContent" class="hidden space-y-4">
-              <div class="pb-3 border-b border-[#1f2a40] flex items-start justify-between gap-2">
+              <div class="pb-3 border-b border-[var(--border-subtle)] flex items-start justify-between gap-2">
                 <div>
-                  <div class="text-[11px] uppercase tracking-wider text-blue-400 font-semibold">Bản Kế Hoạch Quay Dựng & Đăng Tải</div>
+                  <div class="text-xs uppercase tracking-wider text-blue-400 font-semibold">Bản Kế Hoạch Quay Dựng & Đăng Tải</div>
                   <h3 id="blueprintTitleHeading" class="mt-0.5 text-sm font-bold text-slate-100 leading-snug"></h3>
                 </div>
                 <button id="regenerateBlueprintBtn" type="button"
-                  class="px-2.5 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] font-medium text-slate-300 shrink-0">
+                  class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs font-medium text-slate-300 shrink-0">
                   Viết bản khác
                 </button>
               </div>
@@ -541,7 +541,7 @@
                 <div class="flex items-center justify-between">
                   <span class="text-xs font-semibold text-slate-200">Bộ Thẻ Từ Khóa Gắn Vào Video</span>
                   <button id="copySeoTagsBtn" type="button"
-                    class="px-2.5 py-1 rounded bg-[#0066ff] hover:bg-[#1a75ff] text-[11px] font-semibold text-white flex items-center gap-1">
+                    class="px-2.5 py-1 rounded bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white flex items-center gap-1">
                     <i data-lucide="copy" class="w-3 h-3"></i>
                     <span>Sao chép toàn bộ</span>
                   </button>
@@ -568,7 +568,7 @@
               </p>
             </div>
             <label class="inline-flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none">
-              <input id="spyForceRefreshCheck" type="checkbox" class="rounded bg-[#0b101b] border-[#2d3c59] text-blue-500 focus:ring-0" />
+              <input id="spyForceRefreshCheck" type="checkbox" class="rounded bg-[var(--bg-input)] border-[var(--border-strong)] text-blue-500 focus:ring-0" />
               <span>Quét dữ liệu mới nhất</span>
             </label>
           </div>
@@ -576,11 +576,11 @@
           <form id="spySearchForm" class="flex flex-col sm:flex-row gap-2.5">
             <div class="flex-1 relative">
               <i data-lucide="scan-search" class="w-4 h-4 text-blue-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-              <input id="spyVideoInput" type="text" required placeholder="Dán đường dẫn video YouTube vào đây (VD: https://www.youtube.com/watch?v=uD4izuDMUQA)"
-                class="w-full pl-10 pr-4 py-2.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+              <input id="spyVideoInput" aria-label="Đường dẫn video cần phân tích" type="text" required placeholder="Dán đường dẫn video YouTube vào đây (VD: https://www.youtube.com/watch?v=uD4izuDMUQA)"
+                class="w-full pl-10 pr-4 py-2.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-400" />
             </div>
             <button id="spySubmitBtn" type="submit"
-              class="px-5 py-2.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-semibold text-white flex items-center justify-center gap-2 transition shrink-0">
+              class="px-5 py-2.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-sm font-semibold text-white flex items-center justify-center gap-2 transition shrink-0">
               <i data-lucide="radar" class="w-4 h-4"></i>
               <span>Soi Từ Khóa & Chấm Điểm</span>
             </button>
@@ -601,7 +601,7 @@
         <div id="spyResultContainer" class="hidden space-y-5">
           <div class="panel p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
             <div class="lg:col-span-3">
-              <a id="spyThumbLink" href="#" target="_blank" rel="noopener" class="block rounded-lg overflow-hidden border border-[#1f2a40] aspect-video bg-[#0b101b]">
+              <a id="spyThumbLink" href="#" target="_blank" rel="noopener" class="block rounded-lg overflow-hidden border border-[var(--border-subtle)] aspect-video bg-[var(--bg-input)]">
                 <img id="spyThumbImg" src="" alt="Ảnh bìa video" class="w-full h-full object-cover" />
               </a>
             </div>
@@ -622,24 +622,24 @@
 
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div class="panel-elevated p-3">
-                  <div class="text-[11px] text-slate-400">Tổng lượt xem & Tốc độ TB</div>
+                  <div class="text-xs text-slate-400">Tổng lượt xem & Tốc độ TB</div>
                   <div id="spyMetricViews" class="mt-0.5 text-base font-bold text-slate-100 font-mono-num">0</div>
-                  <div id="spyMetricVph" class="text-[11px] text-amber-400 font-mono-num">0/giờ</div>
+                  <div id="spyMetricVph" class="text-xs text-amber-400 font-mono-num">0/giờ</div>
                 </div>
                 <div class="panel-elevated p-3">
-                  <div class="text-[11px] text-slate-400">Tỷ lệ Thích / Lượt xem</div>
+                  <div class="text-xs text-slate-400">Tỷ lệ Thích / Lượt xem</div>
                   <div id="spyMetricLikeRate" class="mt-0.5 text-base font-bold text-emerald-400 font-mono-num">0%</div>
-                  <div id="spyMetricLikes" class="text-[11px] text-slate-400 font-mono-num">0 lượt thích</div>
+                  <div id="spyMetricLikes" class="text-xs text-slate-400 font-mono-num">0 lượt thích</div>
                 </div>
                 <div class="panel-elevated p-3">
-                  <div class="text-[11px] text-slate-400">Lượt xem / Người đăng ký</div>
+                  <div class="text-xs text-slate-400">Lượt xem / Người đăng ký</div>
                   <div id="spyMetricViewSub" class="mt-0.5 text-base font-bold text-cyan-400 font-mono-num">0 lần</div>
-                  <div class="text-[11px] text-slate-500">Độ lan tỏa ngoài kênh</div>
+                  <div class="text-xs text-slate-400">Độ lan tỏa ngoài kênh</div>
                 </div>
                 <div class="panel-elevated p-3">
-                  <div class="text-[11px] text-slate-400">Lượt bình luận</div>
+                  <div class="text-xs text-slate-400">Lượt bình luận</div>
                   <div id="spyMetricComments" class="mt-0.5 text-base font-bold text-slate-100 font-mono-num">0</div>
-                  <div id="spyMetricCommentRate" class="text-[11px] text-slate-400 font-mono-num">0%</div>
+                  <div id="spyMetricCommentRate" class="text-xs text-slate-400 font-mono-num">0%</div>
                 </div>
               </div>
             </div>
@@ -657,13 +657,13 @@
                   </svg>
                   <div class="absolute inset-x-0 bottom-0 flex flex-col items-center">
                     <span id="spySeoScoreNum" class="text-3xl font-bold text-slate-100 font-mono-num">0</span>
-                    <span class="text-[11px] text-slate-500">/ 100 điểm</span>
+                    <span class="text-xs text-slate-400">/ 100 điểm</span>
                   </div>
                 </div>
                 <div id="spyVerdictBadge" class="mt-2 px-3 py-1 rounded-full text-xs font-semibold border">--</div>
               </div>
 
-              <div id="spyPillarsBars" class="space-y-2.5 pt-3 border-t border-[#1f2a40] text-xs"></div>
+              <div id="spyPillarsBars" class="space-y-2.5 pt-3 border-t border-[var(--border-subtle)] text-xs"></div>
             </div>
 
             <div class="panel p-5 lg:col-span-4 space-y-3">
@@ -680,23 +680,23 @@
                   <i data-lucide="award" class="w-4 h-4 text-amber-400"></i>
                   <span>Từ Khóa Tam Giác Vàng (Khớp Cả 3 Nơi)</span>
                 </h3>
-                <p class="text-[11px] text-slate-400 mt-0.5">Xuất hiện đồng thời ở Tiêu đề + Mô tả + Thẻ từ khóa ẩn:</p>
+                <p class="text-xs text-slate-400 mt-0.5">Xuất hiện đồng thời ở Tiêu đề + Mô tả + Thẻ từ khóa ẩn:</p>
                 <div id="spyTripledList" class="mt-2 flex flex-wrap gap-1.5"></div>
               </div>
 
-              <div class="pt-3 border-t border-[#1f2a40] space-y-2.5">
+              <div class="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
                   <div>
                     <h3 class="text-sm font-semibold text-slate-100">Toàn Bộ Thẻ Từ Khóa Ẩn Trong Video</h3>
-                    <div id="spyTagsQuotaLabel" class="text-[11px] text-slate-400 font-mono-num">0 thẻ (0/500 ký tự)</div>
+                    <div id="spyTagsQuotaLabel" class="text-xs text-slate-400 font-mono-num">0 thẻ (0/500 ký tự)</div>
                   </div>
                   <button id="spyCopyTagsBtn" type="button"
-                    class="px-3 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white flex items-center gap-1.5 shrink-0">
+                    class="px-3 py-1.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white flex items-center gap-1.5 shrink-0">
                     <i data-lucide="copy" class="w-3.5 h-3.5"></i>
                     <span>Sao chép thẻ</span>
                   </button>
                 </div>
-                <p class="text-[11px] text-slate-500">Bấm vào từng thẻ bất kỳ để kiểm tra độ cạnh tranh bên mục Nghiên cứu từ khóa.</p>
+                <p class="text-xs text-slate-400">Bấm vào từng thẻ bất kỳ để kiểm tra độ cạnh tranh bên mục Nghiên cứu từ khóa.</p>
                 <div id="spyHiddenTagsList" class="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto pr-1"></div>
               </div>
             </div>
@@ -712,13 +712,13 @@
                 <p class="text-xs text-slate-400">AI tự động khắc phục các mục chưa đạt ở trên: gợi ý 3 tiêu đề cuốn hút hơn, viết đoạn mở đầu mô tả và làm đầy bộ thẻ từ khóa ~460/500 ký tự.</p>
               </div>
               <button id="runSpyBoostBtn" type="button"
-                class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white flex items-center gap-1.5 shrink-0">
+                class="px-4 py-2 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white flex items-center gap-1.5 shrink-0">
                 <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
                 <span>Tạo Gói Tối Ưu SEO Mới</span>
               </button>
             </div>
 
-            <div id="spyBoostResultBox" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 pt-3 border-t border-[#1f2a40]">
+            <div id="spyBoostResultBox" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 pt-3 border-t border-[var(--border-subtle)]">
               <div class="lg:col-span-6 space-y-3">
                 <div class="panel-elevated p-3.5">
                   <div class="text-xs font-semibold text-blue-400 mb-2">3 Phương Án Tiêu Đề Hút Lượt Bấm Hơn</div>
@@ -735,7 +735,7 @@
                   <div class="flex items-center justify-between">
                     <span id="spyBoostTagsHeader" class="text-xs font-semibold text-cyan-400">Bộ Thẻ Từ Khóa Tối Ưu Dung Lượng 500 Ký Tự</span>
                     <button id="copyBoostTagsBtn" type="button"
-                      class="px-2.5 py-1 rounded bg-[#0066ff] hover:bg-[#1a75ff] text-[11px] font-semibold text-white">
+                      class="px-2.5 py-1 rounded bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white">
                       Sao chép gói thẻ mới
                     </button>
                   </div>
@@ -785,38 +785,38 @@
             <div class="panel-elevated p-4 lg:col-span-6 space-y-3">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-bold uppercase tracking-wider text-blue-400">Phương Án A — Ảnh Bìa Dự Kiến Của Bạn</span>
-                <span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-300 border border-blue-500/30">Bắt buộc</span>
+                <span class="px-2 py-0.5 rounded text-xs bg-blue-500/20 text-blue-300 border border-blue-500/30">Bắt buộc</span>
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div class="sm:col-span-2">
-                  <label for="abTitleA" class="block text-[11px] text-slate-400 mb-1">Tiêu đề dự kiến của bạn</label>
+                  <label for="abTitleA" class="block text-xs text-slate-400 mb-1">Tiêu đề dự kiến của bạn</label>
                   <input id="abTitleA" type="text" value="Điều Gì Xảy Ra Nếu Trái Đất Rơi Vào Hố Đen Siêu Khối Lượng?"
-                    class="w-full px-3 py-1.5 rounded bg-[#0b101b] border border-[#263450] text-xs text-slate-100" />
+                    class="w-full px-3 py-1.5 rounded bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100" />
                 </div>
                 <div>
-                  <label for="abChannelName" class="block text-[11px] text-slate-400 mb-1">Tên kênh của bạn</label>
+                  <label for="abChannelName" class="block text-xs text-slate-400 mb-1">Tên kênh của bạn</label>
                   <input id="abChannelName" type="text" value="Kênh Của Bạn"
-                    class="w-full px-3 py-1.5 rounded bg-[#0b101b] border border-[#263450] text-xs text-slate-100" />
+                    class="w-full px-3 py-1.5 rounded bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100" />
                 </div>
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label for="abFileA" class="block text-[11px] text-slate-400 mb-1">Tải ảnh từ máy tính lên</label>
+                  <label for="abFileA" class="block text-xs text-slate-400 mb-1">Tải ảnh từ máy tính lên</label>
                   <input id="abFileA" type="file" accept="image/*"
-                    class="w-full text-xs text-slate-300 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-[#0066ff] file:text-white hover:file:bg-[#1a75ff]" />
+                    class="w-full text-xs text-slate-300 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-[var(--brand-blue)] file:text-white hover:file:bg-[var(--brand-blue-hover)]" />
                 </div>
                 <div>
-                  <label for="abUrlA" class="block text-[11px] text-slate-400 mb-1">Hoặc dán đường dẫn ảnh bìa</label>
+                  <label for="abUrlA" class="block text-xs text-slate-400 mb-1">Hoặc dán đường dẫn ảnh bìa</label>
                   <input id="abUrlA" type="url" placeholder="https://..."
-                    class="w-full px-3 py-1.5 rounded bg-[#0b101b] border border-[#263450] text-xs text-slate-100" />
+                    class="w-full px-3 py-1.5 rounded bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100" />
                 </div>
               </div>
 
-              <div class="aspect-video rounded-lg overflow-hidden border border-[#263450] bg-[#0b101b] flex items-center justify-center relative">
+              <div class="aspect-video rounded-lg overflow-hidden border border-[var(--border-input)] bg-[var(--bg-input)] flex items-center justify-center relative">
                 <img id="abPreviewImgA" src="" alt="Xem trước Phương án A" class="hidden w-full h-full object-cover" />
-                <div id="abPlaceholderA" class="text-xs text-slate-500 text-center px-4">
+                <div id="abPlaceholderA" class="text-xs text-slate-400 text-center px-4">
                   Chưa có ảnh bìa Phương án A. Hãy chọn tệp ảnh từ máy hoặc dán đường dẫn ảnh ở trên.
                 </div>
               </div>
@@ -827,7 +827,7 @@
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Phương Án B — Đối Thủ Hoặc Thiết Kế Thứ 2</span>
                 <select id="abModeSelect" aria-label="Chế độ so sánh Phương án B"
-                  class="px-2.5 py-1 rounded bg-[#0b101b] border border-[#263450] text-xs text-slate-200">
+                  class="px-2.5 py-1 rounded bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-200">
                   <option value="competitor">Đấu với Ảnh bìa Video Đột Phá của Đối thủ</option>
                   <option value="custom">Đấu với Thiết kế Phương án B của tôi</option>
                 </select>
@@ -835,9 +835,9 @@
 
               <!-- Chọn từ danh sách đối thủ -->
               <div id="abCompetitorPickerBox" class="space-y-2">
-                <label for="abCompetitorVideoSelect" class="block text-[11px] text-slate-400">Chọn video đột phá của đối thủ để so găng trực tiếp:</label>
+                <label for="abCompetitorVideoSelect" class="block text-xs text-slate-400">Chọn video đột phá của đối thủ để so găng trực tiếp:</label>
                 <select id="abCompetitorVideoSelect"
-                  class="w-full px-3 py-1.5 rounded bg-[#0b101b] border border-[#263450] text-xs text-slate-100">
+                  class="w-full px-3 py-1.5 rounded bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100">
                   <option value="">-- Chọn video đối thủ --</option>
                 </select>
               </div>
@@ -845,27 +845,27 @@
               <!-- Tải ảnh B tùy chỉnh -->
               <div id="abCustomPickerBox" class="hidden space-y-2.5">
                 <div>
-                  <label for="abTitleB" class="block text-[11px] text-slate-400 mb-1">Tiêu đề Phương án B</label>
+                  <label for="abTitleB" class="block text-xs text-slate-400 mb-1">Tiêu đề Phương án B</label>
                   <input id="abTitleB" type="text" value="Nếu Trái Đất Bị Hố Đen Nuốt Chửng Trong 1 Giây Tới?"
-                    class="w-full px-3 py-1.5 rounded bg-[#0b101b] border border-[#263450] text-xs text-slate-100" />
+                    class="w-full px-3 py-1.5 rounded bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100" />
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label for="abFileB" class="block text-[11px] text-slate-400 mb-1">Tải ảnh B từ máy tính</label>
+                    <label for="abFileB" class="block text-xs text-slate-400 mb-1">Tải ảnh B từ máy tính</label>
                     <input id="abFileB" type="file" accept="image/*"
                       class="w-full text-xs text-slate-300 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500" />
                   </div>
                   <div>
-                    <label for="abUrlB" class="block text-[11px] text-slate-400 mb-1">Hoặc dán đường dẫn ảnh B</label>
+                    <label for="abUrlB" class="block text-xs text-slate-400 mb-1">Hoặc dán đường dẫn ảnh B</label>
                     <input id="abUrlB" type="url" placeholder="https://..."
-                      class="w-full px-3 py-1.5 rounded bg-[#0b101b] border border-[#263450] text-xs text-slate-100" />
+                      class="w-full px-3 py-1.5 rounded bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100" />
                   </div>
                 </div>
               </div>
 
-              <div class="aspect-video rounded-lg overflow-hidden border border-[#263450] bg-[#0b101b] flex items-center justify-center relative">
+              <div class="aspect-video rounded-lg overflow-hidden border border-[var(--border-input)] bg-[var(--bg-input)] flex items-center justify-center relative">
                 <img id="abPreviewImgB" src="" alt="Xem trước Phương án B" class="hidden w-full h-full object-cover" />
-                <div id="abPlaceholderB" class="text-xs text-slate-500 text-center px-4">
+                <div id="abPlaceholderB" class="text-xs text-slate-400 text-center px-4">
                   Chưa có ảnh bìa Phương án B.
                 </div>
               </div>
@@ -873,12 +873,12 @@
           </div>
 
           <!-- Thanh nút hành động Chấm điểm AI -->
-          <div class="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[#1f2a40]">
+          <div class="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)]">
             <p class="text-xs text-slate-400">
               Mẹo: Ngay khi bạn tải ảnh lên, bản mô phỏng trang chủ YouTube bên dưới sẽ tự động cập nhật tức thì!
             </p>
             <button id="runAbBattleBtn" type="button"
-              class="px-5 py-2.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-semibold text-white flex items-center gap-2 transition">
+              class="px-5 py-2.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-sm font-semibold text-white flex items-center gap-2 transition">
               <i data-lucide="swords" class="w-4 h-4"></i>
               <span>Chấm Điểm So Sánh 2 Ảnh Bìa Bằng AI</span>
             </button>
@@ -887,7 +887,7 @@
 
         <!-- Khung Kết quả Chấm điểm Đối kháng A/B bằng Gemini Vision -->
         <div id="abResultPanel" class="hidden panel p-5 space-y-4">
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#1f2a40]">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
             <div>
               <div class="text-xs uppercase tracking-wider font-semibold text-emerald-400">Kết Quả Chấm Điểm Thị Giác (AI)</div>
               <h3 id="abWinnerHeadline" class="text-base lg:text-lg font-bold text-slate-100 mt-0.5"></h3>
@@ -895,11 +895,11 @@
             </div>
             <div class="flex items-center gap-3 shrink-0">
               <div class="panel-elevated px-4 py-2 text-center">
-                <div class="text-[11px] text-blue-400 font-medium">Điểm Phương Án A</div>
+                <div class="text-xs text-blue-400 font-medium">Điểm Phương Án A</div>
                 <div id="abScoreANum" class="text-2xl font-bold text-slate-100 font-mono-num">0</div>
               </div>
               <div class="panel-elevated px-4 py-2 text-center">
-                <div class="text-[11px] text-emerald-400 font-medium">Điểm Phương Án B</div>
+                <div class="text-xs text-emerald-400 font-medium">Điểm Phương Án B</div>
                 <div id="abScoreBNum" class="text-2xl font-bold text-slate-100 font-mono-num">0</div>
               </div>
             </div>
@@ -926,17 +926,17 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-              <div class="inline-flex rounded-md bg-[#0b101b] border border-[#1f2a40] p-0.5 text-xs">
-                <button id="simThemeDarkBtn" type="button" class="px-2.5 py-1 rounded bg-[#172033] text-white font-medium">Nền tối YT</button>
+              <div class="inline-flex rounded-md bg-[var(--bg-input)] border border-[var(--border-subtle)] p-0.5 text-xs">
+                <button id="simThemeDarkBtn" type="button" class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] text-white font-medium">Nền tối YT</button>
                 <button id="simThemeLightBtn" type="button" class="px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 font-medium">Nền sáng YT</button>
               </div>
 
-              <div class="inline-flex rounded-md bg-[#0b101b] border border-[#1f2a40] p-0.5 text-xs">
-                <button id="simDeviceDesktopBtn" type="button" class="px-2.5 py-1 rounded bg-[#172033] text-white font-medium">Máy tính (3 cột)</button>
+              <div class="inline-flex rounded-md bg-[var(--bg-input)] border border-[var(--border-subtle)] p-0.5 text-xs">
+                <button id="simDeviceDesktopBtn" type="button" class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] text-white font-medium">Máy tính (3 cột)</button>
                 <button id="simDeviceMobileBtn" type="button" class="px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 font-medium">Điện thoại</button>
               </div>
 
-              <button id="simShuffleBtn" type="button" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#22304c] border border-[#2b3b5c] text-xs font-medium text-slate-200 flex items-center gap-1">
+              <button id="simShuffleBtn" type="button" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[#2b3b5c] text-xs font-medium text-slate-200 flex items-center gap-1">
                 <i data-lucide="shuffle" class="w-3.5 h-3.5 text-blue-400"></i>
                 <span>Đổi vị trí</span>
               </button>
@@ -966,13 +966,13 @@
             <div class="lg:col-span-5 panel-elevated overflow-hidden">
               <table class="w-full text-left text-sm">
                 <thead>
-                  <tr class="border-b border-[#1f2a40] bg-[#0d1320] text-xs text-slate-400">
+                  <tr class="border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] text-xs text-slate-400">
                     <th class="py-2.5 px-4">Từ khóa nổi bật</th>
                     <th class="py-2.5 px-3 text-right">Số lần lặp</th>
                     <th class="py-2.5 px-4 text-right">Hành động</th>
                   </tr>
                 </thead>
-                <tbody id="nicheKwTableBody" class="divide-y divide-[#1f2a40]"></tbody>
+                <tbody id="nicheKwTableBody" class="divide-y divide-[var(--border-subtle)]"></tbody>
               </table>
             </div>
           </div>
@@ -993,7 +993,7 @@
           <div class="flex items-center gap-2 shrink-0">
             <label for="auditChannelSelect" class="text-xs text-slate-400">Chọn kênh kiểm toán:</label>
             <select id="auditChannelSelect"
-              class="px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100 focus:border-blue-500 focus:outline-none">
+              class="px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-100 focus:border-blue-500 focus:outline-none">
               <option value="ALL">Gộp tất cả kênh đối thủ</option>
             </select>
           </div>
@@ -1009,22 +1009,22 @@
             <div class="panel p-4">
               <div class="text-xs text-slate-400">Tỷ Lệ Video Đột Phá (≥ 1.5 lần)</div>
               <div id="auditWinRateNum" class="mt-1.5 text-2xl font-bold text-emerald-400 font-mono-num">0%</div>
-              <div id="auditWinCountSub" class="mt-1 text-[11px] text-slate-500">0 / 0 video vượt trội</div>
+              <div id="auditWinCountSub" class="mt-1 text-xs text-slate-400">0 / 0 video vượt trội</div>
             </div>
             <div class="panel p-4">
               <div class="text-xs text-slate-400">Khung Thời Lượng Vàng</div>
               <div id="auditBestDuration" class="mt-1.5 text-base font-bold text-blue-400 leading-snug">--</div>
-              <div class="mt-1 text-[11px] text-slate-500">Độ dài có độ đột phá cao nhất</div>
+              <div class="mt-1 text-xs text-slate-400">Độ dài có độ đột phá cao nhất</div>
             </div>
             <div class="panel p-4">
               <div class="text-xs text-slate-400">Kiểu Đặt Tiêu Đề Ăn Khách</div>
               <div id="auditBestPattern" class="mt-1.5 text-base font-bold text-cyan-400 leading-snug">--</div>
-              <div class="mt-1 text-[11px] text-slate-500">Mang lại hiệu suất xem tốt nhất</div>
+              <div class="mt-1 text-xs text-slate-400">Mang lại hiệu suất xem tốt nhất</div>
             </div>
             <div class="panel p-4">
               <div class="text-xs text-slate-400">Thông Số Chuẩn Trung Bình</div>
               <div id="auditAvgSpec" class="mt-1.5 text-lg font-bold text-slate-100 font-mono-num">0 phút • 0 ký tự</div>
-              <div id="auditUnderCountSub" class="mt-1 text-[11px] text-rose-400">0 video hụt hơi (&lt; 0.65 lần)</div>
+              <div id="auditUnderCountSub" class="mt-1 text-xs text-rose-400">0 video hụt hơi (&lt; 0.65 lần)</div>
             </div>
           </div>
 
@@ -1049,13 +1049,13 @@
 
           <!-- Bảng Xếp Hạng Sức Mạnh Ngang Giữa Các Kênh Đối Thủ -->
           <div class="panel overflow-hidden">
-            <div class="px-4 py-3 border-b border-[#1f2a40]">
+            <div class="px-4 py-3 border-b border-[var(--border-subtle)]">
               <h3 class="text-sm font-semibold text-slate-100">Bảng So Sánh Ngang Giữa Các Kênh Đối Thủ Đang Theo Dõi</h3>
             </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left text-sm">
                 <thead>
-                  <tr class="border-b border-[#1f2a40] bg-[#0d1320] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <tr class="border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <th class="py-2.5 px-4">Kênh đối thủ</th>
                     <th class="py-2.5 px-3 text-right">Số video</th>
                     <th class="py-2.5 px-3 text-right">Lượt xem Trung vị</th>
@@ -1064,7 +1064,7 @@
                     <th class="py-2.5 px-4 text-right">Thời lượng TB</th>
                   </tr>
                 </thead>
-                <tbody id="auditLeaderboardBody" class="divide-y divide-[#1f2a40]"></tbody>
+                <tbody id="auditLeaderboardBody" class="divide-y divide-[var(--border-subtle)]"></tbody>
               </table>
             </div>
           </div>
@@ -1101,21 +1101,21 @@
               <p class="text-xs text-slate-400">Tự động tải phụ đề lời thoại để học cách giữ chân người xem 30 giây đầu, gợi ý 5 tiêu đề mới và chấm điểm thiết kế ảnh bìa.</p>
             </div>
             <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-              <input id="aiForceRefreshCheck" type="checkbox" class="rounded bg-[#0b101b] border-[#2d3c59] text-blue-500 focus:ring-0" />
+              <input id="aiForceRefreshCheck" type="checkbox" class="rounded bg-[var(--bg-input)] border-[var(--border-strong)] text-blue-500 focus:ring-0" />
               <span>Phân tích mới lại từ đầu (bỏ qua bản đã lưu)</span>
             </label>
           </div>
 
           <div>
             <label for="aiVideoSelect" class="block text-xs font-medium text-slate-400 mb-1.5">Chọn video đột phá cần mổ xẻ:</label>
-            <select id="aiVideoSelect" class="w-full px-3.5 py-2.5 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100 focus:border-blue-500 focus:outline-none">
+            <select id="aiVideoSelect" class="w-full px-3.5 py-2.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-100 focus:border-blue-500 focus:outline-none">
               <option value="">-- Chưa có video --</option>
             </select>
           </div>
 
           <div id="aiSelectedCard" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2">
             <div class="lg:col-span-4">
-              <div class="rounded-lg overflow-hidden border border-[#1f2a40] bg-[#0b101b] aspect-video">
+              <div class="rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-input)] aspect-video">
                 <img id="aiThumbImg" src="" alt="Ảnh bìa video" class="w-full h-full object-cover" />
               </div>
             </div>
@@ -1126,7 +1126,7 @@
                   <span id="aiOutlierBadge" class="px-2 py-0.5 rounded text-xs font-semibold font-mono-num badge-outlier-mega">Gấp 1.00 lần</span>
                   <span id="aiViewsBadge" class="text-xs text-slate-400 font-mono-num">0 lượt xem</span>
                   <span id="aiChannelBadge" class="text-xs text-blue-400 font-medium"></span>
-                  <span id="aiCacheStatusTag" class="hidden px-2 py-0.5 rounded text-[11px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Đã lưu trong máy</span>
+                  <span id="aiCacheStatusTag" class="hidden px-2 py-0.5 rounded text-xs bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Đã lưu trong máy</span>
                 </div>
                 <a id="aiVideoTitleLink" href="#" target="_blank" rel="noopener" class="text-base font-semibold text-slate-100 hover:text-blue-400 transition line-clamp-2"></a>
               </div>
@@ -1134,17 +1134,17 @@
               <div class="space-y-3">
                 <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300">
                   <span class="text-slate-400">Ngôn ngữ phụ đề ưu tiên tải:</span>
-                  <label class="inline-flex items-center gap-1.5"><input type="checkbox" class="ai-lang-cb rounded bg-[#0b101b]" value="vi" checked /> Tiếng Việt</label>
-                  <label class="inline-flex items-center gap-1.5"><input type="checkbox" class="ai-lang-cb rounded bg-[#0b101b]" value="en" checked /> Tiếng Anh</label>
-                  <label class="inline-flex items-center gap-1.5"><input type="checkbox" class="ai-lang-cb rounded bg-[#0b101b]" value="en-US" /> Tiếng Anh (Mỹ)</label>
+                  <label class="inline-flex items-center gap-1.5"><input type="checkbox" class="ai-lang-cb rounded bg-[var(--bg-input)]" value="vi" checked /> Tiếng Việt</label>
+                  <label class="inline-flex items-center gap-1.5"><input type="checkbox" class="ai-lang-cb rounded bg-[var(--bg-input)]" value="en" checked /> Tiếng Anh</label>
+                  <label class="inline-flex items-center gap-1.5"><input type="checkbox" class="ai-lang-cb rounded bg-[var(--bg-input)]" value="en-US" /> Tiếng Anh (Mỹ)</label>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button id="runHookAiBtn" class="px-4 py-2.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-semibold text-white flex items-center justify-center gap-2 transition">
+                  <button id="runHookAiBtn" class="px-4 py-2.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-sm font-semibold text-white flex items-center justify-center gap-2 transition">
                     <i data-lucide="file-text" class="w-4 h-4"></i>
                     <span>Phân Tích Mở Đầu & Gợi Ý 5 Tiêu Đề</span>
                   </button>
-                  <button id="runThumbAiBtn" class="px-4 py-2.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#2d3c59] text-sm font-semibold text-slate-100 flex items-center justify-center gap-2 transition">
+                  <button id="runThumbAiBtn" class="px-4 py-2.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-sm font-semibold text-slate-100 flex items-center justify-center gap-2 transition">
                     <i data-lucide="eye" class="w-4 h-4 text-cyan-400"></i>
                     <span>Chấm Điểm Ảnh Bìa Chi Tiết</span>
                   </button>
@@ -1163,7 +1163,7 @@
 
         <div id="aiOutputsGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div id="aiHookResultCard" class="hidden panel p-5">
-            <div class="flex items-center justify-between pb-3 mb-3 border-b border-[#1f2a40]">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-[var(--border-subtle)]">
               <h3 class="text-sm font-semibold text-slate-100 flex items-center gap-2">
                 <i data-lucide="sparkles" class="w-4 h-4 text-blue-400"></i>
                 <span>Cấu Trúc Mở Đầu Giữ Chân Người Xem & 5 Tiêu Đề Mới</span>
@@ -1173,7 +1173,7 @@
           </div>
 
           <div id="aiThumbResultCard" class="hidden panel p-5">
-            <div class="flex items-center justify-between pb-3 mb-3 border-b border-[#1f2a40]">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-[var(--border-subtle)]">
               <h3 class="text-sm font-semibold text-slate-100 flex items-center gap-2">
                 <i data-lucide="scan-eye" class="w-4 h-4 text-cyan-400"></i>
                 <span>Đánh Giá Thiết Kế Ảnh Bìa & Công Thức Học Tập</span>
@@ -1192,21 +1192,21 @@
           <div class="panel p-5 lg:col-span-7 space-y-4">
             <h2 class="text-base font-semibold text-slate-100">Danh Sách Kênh Đối Thủ Đang Theo Dõi</h2>
             <form id="addChannelForm" class="flex flex-col sm:flex-row gap-2.5">
-              <input id="channelUrlInput" type="text" required placeholder="Nhập @tên_kênh hoặc dán đường dẫn kênh (VD: @Kurzgesagt, @AstrumSpace)"
-                class="flex-1 px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+              <input id="channelUrlInput" aria-label="Tên kênh hoặc đường dẫn kênh đối thủ" type="text" required placeholder="Nhập @tên_kênh hoặc dán đường dẫn kênh (VD: @Kurzgesagt, @AstrumSpace)"
+                class="flex-1 px-3.5 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-400" />
               <select id="channelMaxVideos" aria-label="Số lượng video cần lấy"
-                class="px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-200">
+                class="px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-200">
                 <option value="20">Lấy 20 video mới nhất</option>
                 <option value="40" selected>Lấy 40 video mới nhất</option>
                 <option value="60">Lấy 60 video mới nhất</option>
                 <option value="100">Lấy 100 video mới nhất</option>
               </select>
-              <button id="submitAddChannelBtn" type="submit" class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-sm font-semibold text-white shrink-0">
+              <button id="submitAddChannelBtn" type="submit" class="px-4 py-2 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-sm font-semibold text-white shrink-0">
                 Quét & Lưu Kênh
               </button>
             </form>
 
-            <div id="trackedChannelsList" class="divide-y divide-[#1f2a40] border border-[#1f2a40] rounded-lg overflow-hidden"></div>
+            <div id="trackedChannelsList" class="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg overflow-hidden"></div>
           </div>
 
           <div class="panel p-5 lg:col-span-5 space-y-4">
@@ -1222,7 +1222,7 @@
               <div class="flex-1">
                 <label for="schedIntervalInput" class="block text-xs text-slate-400 mb-1">Khoảng thời gian giữa 2 lần quét (phút)</label>
                 <input id="schedIntervalInput" type="number" min="15" max="720" step="15" value="60"
-                  class="w-full px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100 font-mono-num" />
+                  class="w-full px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-100 font-mono-num" />
               </div>
               <button id="toggleSchedulerBtn" class="px-4 py-2 rounded-md bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white">
                 Bật quét tự động
@@ -1231,7 +1231,7 @@
 
             <div id="schedNextRunBox" class="text-xs text-slate-400"></div>
 
-            <div class="pt-3 border-t border-[#1f2a40]">
+            <div class="pt-3 border-t border-[var(--border-subtle)]">
               <div class="text-xs font-semibold text-slate-300 mb-2">Nhật ký các lần tự động cập nhật</div>
               <div id="schedRunsHistory" class="space-y-1.5 text-xs text-slate-400"></div>
             </div>
@@ -1245,12 +1245,12 @@
               <p class="text-xs text-slate-400">Quan sát thời điểm video bắt đầu được thuật toán YouTube đẩy đề xuất mạnh.</p>
             </div>
             <select id="vphHistoryVideoSelect" aria-label="Chọn video xem biểu đồ"
-              class="md:w-96 px-3 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100">
+              class="md:w-96 px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-100">
               <option value="">-- Chọn video cần xem biểu đồ --</option>
             </select>
           </div>
 
-          <div id="vphChartNotice" class="hidden p-4 rounded-lg bg-[#0d1320] border border-[#1f2a40] text-xs text-slate-400">
+          <div id="vphChartNotice" class="hidden p-4 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-xs text-slate-400">
             Video này hiện mới có 1 lần ghi nhận lượt xem. Hãy bấm <strong>"Cập nhật lượt xem/giờ"</strong> ở góc trên hoặc bật <strong>Quét tự động</strong> để hệ thống thu thập từ 2 mốc trở lên và vẽ đường cong tăng trưởng!
           </div>
 
@@ -1279,7 +1279,7 @@
               </p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <button id="toggleGoogleOauthCfgBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-300 flex items-center gap-1.5 transition">
+              <button id="toggleGoogleOauthCfgBtn" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-300 flex items-center gap-1.5 transition">
                 <i data-lucide="settings" class="w-3.5 h-3.5"></i>
                 <span>Cấu hình Google OAuth</span>
               </button>
@@ -1295,15 +1295,15 @@
           </div>
 
           <!-- Khu vực Cấu hình Google OAuth Client ID & Secret -->
-          <div id="googleOauthSetupBox" class="hidden rounded-lg bg-[#0b101b] border border-[#263450] p-4 space-y-3">
+          <div id="googleOauthSetupBox" class="hidden rounded-lg bg-[var(--bg-input)] border border-[var(--border-input)] p-4 space-y-3">
             <div class="flex items-start justify-between gap-3">
               <div class="space-y-1">
                 <div class="text-xs font-semibold text-blue-300">Hướng dẫn cấu hình Google OAuth 2.0 (chỉ làm 1 lần trên máy)</div>
-                <ol class="text-[11px] text-slate-400 list-decimal list-inside space-y-1">
+                <ol class="text-xs text-slate-400 list-decimal list-inside space-y-1">
                   <li>Mở <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener" class="text-blue-400 underline">Google Cloud Console</a>, tạo Project mới và bật <strong>YouTube Data API v3</strong>.</li>
                   <li>Vào <strong>APIs &amp; Services → Credentials → Create Credentials → OAuth client ID</strong> (chọn <strong>Web application</strong>).</li>
-                  <li>Thêm Authorized redirect URI: <code id="googleRedirectUriText" class="px-1.5 py-0.5 rounded bg-[#172033] text-emerald-300 font-mono">http://localhost:8000/api/auth/google/callback</code>
-                    <button id="copyRedirectUriBtn" type="button" class="ml-1 text-[11px] text-blue-400 hover:underline">Sao chép</button>
+                  <li>Thêm Authorized redirect URI: <code id="googleRedirectUriText" class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-emerald-300 font-mono">http://localhost:8000/api/auth/google/callback</code>
+                    <button id="copyRedirectUriBtn" type="button" class="ml-1 text-xs text-blue-400 hover:underline">Sao chép</button>
                   </li>
                   <li>Dán Client ID &amp; Client Secret vào bên dưới (hoặc chọn file <code class="text-slate-300">client_secret_*.json</code> tải về).</li>
                 </ol>
@@ -1312,36 +1312,36 @@
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
               <div>
-                <label class="block text-[11px] text-slate-400 mb-1">Google Client ID</label>
+                <label for="googleClientIdInput" class="block text-xs text-slate-400 mb-1">Google Client ID</label>
                 <input id="googleClientIdInput" type="text" placeholder="1234567890-xxxx.apps.googleusercontent.com"
-                  class="w-full px-3 py-2 rounded-md bg-[#111726] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100 font-mono" />
+                  class="w-full px-3 py-2 rounded-md bg-[var(--bg-surface)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-xs text-slate-100 font-mono" />
               </div>
               <div>
-                <label class="block text-[11px] text-slate-400 mb-1">Google Client Secret</label>
+                <label for="googleClientSecretInput" class="block text-xs text-slate-400 mb-1">Google Client Secret</label>
                 <input id="googleClientSecretInput" type="password" placeholder="GOCSPX-..."
-                  class="w-full px-3 py-2 rounded-md bg-[#111726] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100 font-mono" />
+                  class="w-full px-3 py-2 rounded-md bg-[var(--bg-surface)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-xs text-slate-100 font-mono" />
               </div>
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs text-slate-300 cursor-pointer">
+              <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs text-slate-300 cursor-pointer">
                 <i data-lucide="upload" class="w-3.5 h-3.5 text-blue-400"></i>
                 <span>Tải lên file client_secret.json</span>
                 <input id="googleClientJsonFile" type="file" accept=".json,application/json" class="hidden" />
               </label>
-              <button id="saveGoogleOauthBtn" class="px-4 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white transition">
+              <button id="saveGoogleOauthBtn" class="px-4 py-1.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white transition">
                 Lưu cấu hình OAuth
               </button>
             </div>
           </div>
 
           <!-- Thông tin tài khoản đã đăng nhập & Bộ chọn Kênh YouTube -->
-          <div id="myChannelSignedInBox" class="hidden pt-2 border-t border-[#1f2a40] space-y-4">
+          <div id="myChannelSignedInBox" class="hidden pt-2 border-t border-[var(--border-subtle)] space-y-4">
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div class="flex items-center gap-3">
                 <img id="googleUserAvatar" src="" alt="" referrerpolicy="no-referrer"
                   onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 40 40\'><rect width=\'40\' height=\'40\' rx=\'20\' fill=\'#1d4ed8\'/><text x=\'50%\' y=\'55%\' text-anchor=\'middle\' dominant-baseline=\'middle\' fill=\'white\' font-family=\'Arial\' font-weight=\'700\' font-size=\'16\'>G</text></svg>');"
-                  class="w-10 h-10 rounded-full border border-[#283652] object-cover bg-[#172033]" />
+                  class="w-10 h-10 rounded-full border border-[var(--border-subtle)] object-cover bg-[var(--bg-elevated)]" />
                 <div>
                   <div id="googleUserName" class="text-sm font-semibold text-slate-100">—</div>
                   <div id="googleUserEmail" class="text-xs text-slate-400">—</div>
@@ -1351,7 +1351,7 @@
               <div class="flex flex-wrap items-center gap-2">
                 <div class="flex items-center gap-2">
                   <label for="myChannelSelect" class="text-xs text-slate-400">Kênh YouTube:</label>
-                  <select id="myChannelSelect" class="px-3 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] text-xs text-slate-100 min-w-[220px]">
+                  <select id="myChannelSelect" class="px-3 py-1.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100 min-w-[220px]">
                     <option value="">Đang tải danh sách kênh...</option>
                   </select>
                 </div>
@@ -1363,22 +1363,22 @@
             </div>
 
             <!-- Thẻ tóm tắt Kênh được chọn -->
-            <div id="selectedMyChannelCard" class="hidden grid grid-cols-1 md:grid-cols-4 gap-3 p-3.5 rounded-lg bg-[#0b101b] border border-[#1f2a40]">
+            <div id="selectedMyChannelCard" class="hidden grid grid-cols-1 md:grid-cols-4 gap-3 p-3.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)]">
               <div class="flex items-center gap-3 md:col-span-2">
                 <img id="myChannelThumb" src="" alt="" referrerpolicy="no-referrer"
                   onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 48 48\'><rect width=\'48\' height=\'48\' rx=\'24\' fill=\'#0f766e\'/><text x=\'50%\' y=\'55%\' text-anchor=\'middle\' dominant-baseline=\'middle\' fill=\'white\' font-family=\'Arial\' font-weight=\'700\' font-size=\'18\'>YT</text></svg>');"
-                  class="w-12 h-12 rounded-full border border-[#283652] object-cover shrink-0 bg-[#172033]" />
+                  class="w-12 h-12 rounded-full border border-[var(--border-subtle)] object-cover shrink-0 bg-[var(--bg-elevated)]" />
                 <div class="min-w-0">
                   <div id="myChannelTitle" class="text-sm font-bold text-slate-100 truncate">—</div>
                   <div id="myChannelHandle" class="text-xs text-slate-400 truncate">—</div>
                 </div>
               </div>
               <div class="flex flex-col justify-center">
-                <span class="text-[11px] text-slate-400">Người đăng ký (Subscribers)</span>
+                <span class="text-xs text-slate-400">Người đăng ký (Subscribers)</span>
                 <span id="myChannelSubs" class="text-base font-bold text-slate-100 font-mono">0</span>
               </div>
               <div class="flex flex-col justify-center">
-                <span class="text-[11px] text-slate-400">Tổng lượt xem / Video</span>
+                <span class="text-xs text-slate-400">Tổng lượt xem / Video</span>
                 <span id="myChannelTotals" class="text-sm font-semibold text-emerald-400 font-mono">0</span>
               </div>
             </div>
@@ -1396,28 +1396,28 @@
               </div>
               <div class="flex items-center gap-2">
                 <label for="myCompareCompetitorSelect" class="text-xs text-slate-400 shrink-0">So sánh với:</label>
-                <select id="myCompareCompetitorSelect" class="px-3 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] text-xs text-slate-100">
+                <select id="myCompareCompetitorSelect" class="px-3 py-1.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100">
                   <option value="ALL">Tất cả kênh đối thủ</option>
                 </select>
               </div>
             </div>
 
-            <div class="pt-3 border-t border-[#1f2a40] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div class="pt-3 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <div class="relative flex-1">
-                <input id="nicheDiscoverInput" type="text" placeholder="Nhập ngách / chủ đề để tự tìm kênh đối thủ (VD: chuyện làm ăn, bài học kinh doanh, tiểu sử tỷ phú...)"
-                  class="w-full px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-100" />
+                <input id="nicheDiscoverInput" aria-label="Ngách hoặc chủ đề để tìm kênh đối thủ" type="text" placeholder="Nhập ngách / chủ đề để tự tìm kênh đối thủ (VD: chuyện làm ăn, bài học kinh doanh, tiểu sử tỷ phú...)"
+                  class="w-full px-3.5 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-xs text-slate-100" />
               </div>
-              <button id="nicheDiscoverBtn" class="px-4 py-2 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-semibold text-blue-300 flex items-center justify-center gap-1.5 transition shrink-0">
+              <button id="nicheDiscoverBtn" class="px-4 py-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-semibold text-blue-300 flex items-center justify-center gap-1.5 transition shrink-0">
                 <i data-lucide="search" class="w-3.5 h-3.5"></i>
                 <span>Tìm theo từ khóa</span>
               </button>
-              <button id="aiDiscoverCompetitorsBtn" class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition shrink-0">
+              <button id="aiDiscoverCompetitorsBtn" class="px-4 py-2 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition shrink-0">
                 <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
                 <span>AI Tự Tìm Đối Thủ Cho Kênh Này</span>
               </button>
             </div>
 
-            <div id="aiDiscoverSummary" class="hidden text-xs text-slate-300 p-2.5 rounded-md bg-[#0b101b] border border-blue-500/30"></div>
+            <div id="aiDiscoverSummary" class="hidden text-xs text-slate-300 p-2.5 rounded-md bg-[var(--bg-input)] border border-blue-500/30"></div>
             <div id="nicheDiscoverResults" class="hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1"></div>
           </div>
 
@@ -1429,7 +1429,7 @@
             <div class="panel p-4 space-y-3">
               <div>
                 <h3 class="text-sm font-semibold text-slate-100">So sánh theo Khung Thời Lượng (Lượt xem TB)</h3>
-                <p class="text-[11px] text-slate-400">Tìm ra khung thời lượng đối thủ đang thắng mà kênh bạn chưa tận dụng</p>
+                <p class="text-xs text-slate-400">Tìm ra khung thời lượng đối thủ đang thắng mà kênh bạn chưa tận dụng</p>
               </div>
               <div class="h-64">
                 <canvas id="myCompDurationChart"></canvas>
@@ -1439,7 +1439,7 @@
             <div class="panel p-4 space-y-3">
               <div>
                 <h3 class="text-sm font-semibold text-slate-100">So sánh Công thức Tiêu đề (Tỷ lệ Đột phá %)</h3>
-                <p class="text-[11px] text-slate-400">Kiểu đặt tiêu đề nào kéo tỷ lệ video ≥ 1.5x tốt nhất trong ngách</p>
+                <p class="text-xs text-slate-400">Kiểu đặt tiêu đề nào kéo tỷ lệ video ≥ 1.5x tốt nhất trong ngách</p>
               </div>
               <div class="h-64">
                 <canvas id="myCompPatternChart"></canvas>
@@ -1453,7 +1453,7 @@
               <div class="flex items-center justify-between">
                 <div>
                   <h3 class="text-sm font-semibold text-slate-100">Cơ hội Từ khóa &amp; Chủ đề Đối thủ đang thắng</h3>
-                  <p class="text-[11px] text-slate-400">Những từ khóa xuất hiện nhiều trong video đột phá của đối thủ nhưng kênh bạn chưa làm (bấm để soi từ khóa)</p>
+                  <p class="text-xs text-slate-400">Những từ khóa xuất hiện nhiều trong video đột phá của đối thủ nhưng kênh bạn chưa làm (bấm để soi từ khóa)</p>
                 </div>
               </div>
               <div id="myKeywordGapsList" class="flex flex-wrap gap-2"></div>
@@ -1462,7 +1462,7 @@
             <div class="panel p-4 space-y-3">
               <div>
                 <h3 class="text-sm font-semibold text-slate-100">Gợi ý Tối ưu Nhanh từ Dữ liệu</h3>
-                <p class="text-[11px] text-slate-400">Đề xuất tự động dựa trên chênh lệch hiệu suất thực tế</p>
+                <p class="text-xs text-slate-400">Đề xuất tự động dựa trên chênh lệch hiệu suất thực tế</p>
               </div>
               <div id="myRuleRecommendations" class="space-y-2.5"></div>
             </div>
@@ -1470,7 +1470,7 @@
 
           <!-- 1. Phân loại Video Mới Tải Lên (< 7 ngày) vs Video >= 7 Ngày View Thấp + Nút Tối Ưu AI -->
           <div class="panel p-5 space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1f2a40] pb-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
               <div>
                 <h3 class="text-base font-semibold text-slate-100">Phân Loại Video Trên Kênh &amp; Tối Ưu Trọn Gói Từng Video Bằng AI</h3>
                 <p class="text-xs text-slate-400 mt-0.5">
@@ -1485,9 +1485,9 @@
                 <div class="flex items-center justify-between gap-2">
                   <div>
                     <h4 class="text-sm font-semibold text-blue-400">Video Mới Tải Lên (&lt; 7 ngày)</h4>
-                    <p class="text-[11px] text-slate-400">Mới đăng chưa nhiều view — cần tối ưu sớm để kích đề xuất</p>
+                    <p class="text-xs text-slate-400">Mới đăng chưa nhiều view — cần tối ưu sớm để kích đề xuất</p>
                   </div>
-                  <span id="myNewUploadsCount" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30">0</span>
+                  <span id="myNewUploadsCount" class="px-2 py-0.5 rounded-full text-xs font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30">0</span>
                 </div>
                 <div id="myNewUploadsList" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
               </div>
@@ -1497,19 +1497,19 @@
                 <div class="flex items-center justify-between gap-2">
                   <div>
                     <h4 class="text-sm font-semibold text-amber-400">Video Đã Đăng ≥ 7 Ngày View Thấp</h4>
-                    <p class="text-[11px] text-slate-400">Đã qua tuần đầu nhưng kẹt view — cần thay áo Mô tả, Tag &amp; Ảnh bìa</p>
+                    <p class="text-xs text-slate-400">Đã qua tuần đầu nhưng kẹt view — cần thay áo Mô tả, Tag &amp; Ảnh bìa</p>
                   </div>
-                  <span id="myStaleLowCount" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30">0</span>
+                  <span id="myStaleLowCount" class="px-2 py-0.5 rounded-full text-xs font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30">0</span>
                 </div>
                 <div id="myStaleLowList" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
               </div>
             </div>
 
             <!-- Khung kết quả Tối ưu AI cho video đang chọn (Mô tả, Tag, Ảnh bìa) -->
-            <div id="mySingleVideoOptBox" class="hidden p-4 rounded-lg bg-[#0b101b] border border-blue-500/35 space-y-4"></div>
+            <div id="mySingleVideoOptBox" class="hidden p-4 rounded-lg bg-[var(--bg-input)] border border-blue-500/35 space-y-4"></div>
 
             <!-- Top Video Đột Phá của kênh (để đối chiếu giữ phong độ) -->
-            <details class="pt-2 border-t border-[#1f2a40]">
+            <details class="pt-2 border-t border-[var(--border-subtle)]">
               <summary class="text-xs font-semibold text-emerald-400 cursor-pointer select-none">
                 Xem Top Video Đột Phá của Kênh Bạn (Đang kéo kênh đi lên — nên nhân bản)
               </summary>
@@ -1519,7 +1519,7 @@
 
           <!-- 2 (Cuối cùng). Cố vấn AI: Chiến lược Tối ưu & Lộ trình Phát triển Kênh -->
           <div class="panel p-5 space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#1f2a40] pb-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
               <div>
                 <h3 class="text-base font-semibold text-slate-100 flex items-center gap-2">
                   <i data-lucide="sparkles" class="w-4 h-4 text-blue-400"></i>
@@ -1530,15 +1530,15 @@
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <button id="exportMyPlanMdBtn" class="hidden px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+                <button id="exportMyPlanMdBtn" class="hidden px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
                   <i data-lucide="download" class="w-3.5 h-3.5 text-emerald-400"></i>
                   <span>Tải Kế hoạch (.md)</span>
                 </button>
-                <button id="refreshMyAiPlanBtn" class="hidden px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+                <button id="refreshMyAiPlanBtn" class="hidden px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
                   <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
                   <span>Phân tích lại</span>
                 </button>
-                <button id="runMyAiPlanBtn" class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white flex items-center gap-1.5 transition">
+                <button id="runMyAiPlanBtn" class="px-4 py-2 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white flex items-center gap-1.5 transition">
                   <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
                   <span>Đề xuất Tối ưu Kênh bằng AI</span>
                 </button>
@@ -1546,7 +1546,7 @@
             </div>
 
             <div id="myAiPlanContent" class="prose-dark text-sm text-slate-300">
-              <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] text-xs text-slate-400">
+              <div class="p-4 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs text-slate-400">
                 Bấm <strong>"Đề xuất Tối ưu Kênh bằng AI"</strong> để Gemini đọc dữ liệu kênh của bạn + đối thủ và lập kế hoạch tối ưu chi tiết.
               </div>
             </div>
@@ -1562,7 +1562,7 @@
   ================================================================= -->
   <div id="aiConfigModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
     <div class="panel w-full max-w-md p-5 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-[#1f2a40] pb-3">
+      <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
         <h2 id="aiModalTitle" class="text-base font-semibold text-slate-100">Thiết Lập Kết Nối Trí Tuệ Nhân Tạo (Gemini)</h2>
         <button id="closeAiModalBtn" aria-label="Đóng hộp thoại" class="text-slate-400 hover:text-slate-200">
           <i data-lucide="x" class="w-5 h-5"></i>
@@ -1574,14 +1574,14 @@
           <label for="modalApiKeyInput" class="block text-xs font-medium text-slate-300 mb-1">Mã khóa kết nối (Gemini API Key)</label>
           <div class="flex gap-2">
             <input id="modalApiKeyInput" type="password" placeholder="AIzaSy..."
-              class="flex-1 px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-sm text-slate-100" />
+              class="flex-1 px-3.5 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-sm text-slate-100" />
             <button id="discoverModelsBtn" type="button"
-              class="px-3 py-2 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs font-medium text-cyan-300 shrink-0 transition"
+              class="px-3 py-2 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-cyan-300 shrink-0 transition"
               title="Kết nối trực tiếp Google AI để kiểm tra Key và tải toàn bộ các mô hình khả dụng">
               Tải DS Model
             </button>
           </div>
-          <p class="mt-1 text-[11px] text-slate-400">
+          <p class="mt-1 text-xs text-slate-400">
             Mã khóa chỉ lưu riêng trên trình duyệt máy tính của bạn, hoàn toàn bảo mật. Lấy mã tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-blue-400 underline">Google AI Studio</a>.
           </p>
         </div>
@@ -1589,9 +1589,9 @@
         <div>
           <div class="flex items-center justify-between mb-1">
             <label for="modalModelSelect" class="block text-xs font-medium text-slate-300">Chọn Mô hình Google (Từ Miễn phí đến Trả phí)</label>
-            <span id="modalModelCountBadge" class="text-[11px] text-slate-400"></span>
+            <span id="modalModelCountBadge" class="text-xs text-slate-400"></span>
           </div>
-          <select id="modalModelSelect" class="w-full px-3.5 py-2 rounded-md bg-[#0b101b] border border-[#263450] text-sm text-slate-100">
+          <select id="modalModelSelect" class="w-full px-3.5 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-100">
             <optgroup label="Miễn phí & Tiết kiệm (Free Tier / Flash)">
               <option value="gemini-3.8-flash">Gemini 3.8 Flash — Nhanh & Thông minh (Khuyên dùng)</option>
               <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite — Siêu nhẹ, tiết kiệm hạn mức</option>
@@ -1611,22 +1611,22 @@
         <div>
           <label for="modalCustomModelInput" class="block text-xs font-medium text-slate-400 mb-1">Hoặc nhập mã mô hình tùy chỉnh (Tùy chọn)</label>
           <input id="modalCustomModelInput" type="text" placeholder="VD: gemini-3.8-flash, gemini-4-neon..."
-            class="w-full px-3.5 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] focus:border-blue-500 focus:outline-none text-xs text-slate-200 placeholder-slate-500" />
+            class="w-full px-3.5 py-1.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-xs text-slate-200 placeholder-slate-400" />
         </div>
 
         <div id="modalModelStatus" class="hidden text-xs px-3 py-2 rounded-md border"></div>
       </div>
 
       <div class="flex justify-end gap-2 pt-2">
-        <button id="cancelAiModalBtn" class="px-4 py-2 rounded-md bg-[#172033] text-xs font-medium text-slate-300 hover:text-white">Đóng</button>
-        <button id="saveAiConfigBtn" class="px-4 py-2 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white">Lưu cài đặt</button>
+        <button id="cancelAiModalBtn" class="px-4 py-2 rounded-md bg-[var(--bg-elevated)] text-xs font-medium text-slate-300 hover:text-white">Đóng</button>
+        <button id="saveAiConfigBtn" class="px-4 py-2 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white">Lưu cài đặt</button>
       </div>
     </div>
   </div>
 
   <!-- Khung thông báo góc phải -->
-  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+  <div id="toastContainer" role="status" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>

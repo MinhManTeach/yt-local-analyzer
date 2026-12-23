@@ -138,6 +138,13 @@
     el.className = `px-4 py-3 rounded-lg border shadow-xl text-xs font-medium transition-opacity duration-300 ${colors[type] || colors.info}`;
     el.textContent = message;
     container.appendChild(el);
+    if (type === "error") {
+      // Errors stay until the user dismisses them, so there is time to read them
+      el.classList.add("cursor-pointer");
+      el.title = "Bấm để đóng";
+      el.addEventListener("click", () => el.remove());
+      return;
+    }
     setTimeout(() => {
       el.style.opacity = "0";
       setTimeout(() => el.remove(), 300);
@@ -152,7 +159,7 @@
     const resp = await fetch(url, opts);
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      throw new Error(data.detail || `Lỗi kết nối (${resp.status})`);
+      throw new Error(data.detail || `Không tải được dữ liệu (lỗi ${resp.status}). Kiểm tra server đang chạy rồi thử lại.`);
     }
     return data;
   }
@@ -307,56 +314,56 @@
       gridEl.innerHTML = state.videos.slice(0, 48).map((v) => {
         const badgeCls = outlierBadgeClass(v.outlier_score);
         const cachePill = v.has_ai_cache
-          ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">Đã lưu AI</span>`
+          ? `<span class="px-1.5 py-0.5 rounded text-xs font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">Đã lưu AI</span>`
           : "";
         const durBadge = v.duration_min
-          ? `<span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[11px] font-mono-num text-slate-100">${v.duration_min} phút</span>`
+          ? `<span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-xs font-mono-num text-slate-100">${v.duration_min} phút</span>`
           : "";
 
         return `
-          <article class="panel overflow-hidden flex flex-col hover:border-[#32466b] transition group">
-            <div class="relative aspect-video bg-[#0b101b] overflow-hidden">
+          <article class="panel overflow-hidden flex flex-col hover:border-[var(--border-strong)] transition-colors group">
+            <div class="relative aspect-video bg-[var(--bg-input)] overflow-hidden">
               <a href="${esc(v.url)}" target="_blank" rel="noopener">
                 <img src="${esc(v.thumbnail)}" alt="${esc(v.title)}" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition duration-300" />
               </a>
-              <div class="absolute top-2 left-2 flex items-center gap-1.5">
-                <span class="px-2 py-0.5 rounded-md text-xs font-bold font-mono-num backdrop-blur-md ${badgeCls}">
+              ${durBadge}
+            </div>
+
+            <div class="p-4 flex-1 flex flex-col gap-3">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2.5 py-1 rounded-full text-xs font-extrabold ${badgeCls}">
                   Đột phá gấp ${Number(v.outlier_score).toFixed(2)} lần
                 </span>
                 ${cachePill}
               </div>
-              ${durBadge}
-            </div>
-
-            <div class="p-3.5 flex-1 flex flex-col justify-between space-y-3">
-              <div>
-                <a href="${esc(v.url)}" target="_blank" rel="noopener" class="text-sm font-semibold text-slate-100 hover:text-blue-400 line-clamp-2 leading-snug">
+              <div class="flex-1">
+                <a href="${esc(v.url)}" target="_blank" rel="noopener" class="text-[15px] font-bold text-slate-100 hover:text-blue-400 line-clamp-2 leading-snug">
                   ${esc(v.title)}
                 </a>
-                <div class="mt-1.5 flex items-center justify-between text-xs text-slate-400">
-                  <span class="truncate font-medium text-slate-300">${esc(v.channel_name)}</span>
-                  <span class="font-mono-num">${fmtCompact(v.views)} lượt xem</span>
+                <div class="mt-1 text-xs font-medium text-slate-400 truncate">${esc(v.channel_name)}</div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <div class="stat-tile">
+                  <div class="text-xs text-slate-400">Lượt xem</div>
+                  <div class="text-sm font-bold text-slate-100 tabular-nums">${fmtCompact(v.views)}</div>
+                </div>
+                <div class="stat-tile">
+                  <div class="text-xs text-slate-400">Tốc độ tăng</div>
+                  <div class="text-sm font-bold text-amber-400 tabular-nums">${esc(v.vph_display)}</div>
                 </div>
               </div>
 
-              <div class="pt-2.5 border-t border-[#1f2a40] flex items-center justify-between gap-2">
-                <span class="text-[11px] font-mono-num text-amber-400">
-                  Tốc độ: ${esc(v.vph_display)}
-                </span>
-                <div class="flex items-center gap-1.5">
-                  <button type="button" data-action="open-spy" data-vid="${esc(v.video_id)}"
-                    class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] font-medium text-cyan-300 transition" title="Soi thẻ từ khóa ẩn & điểm SEO">
-                    Soi từ khóa
-                  </button>
-                  <button type="button" data-action="open-vph" data-vid="${esc(v.video_id)}"
-                    class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] font-medium text-slate-300 transition" title="Xem biểu đồ tăng trưởng">
-                    Biểu đồ
-                  </button>
-                  <button type="button" data-action="open-ai" data-vid="${esc(v.video_id)}"
-                    class="px-2.5 py-1 rounded bg-[#0066ff]/20 hover:bg-[#0066ff] text-[11px] font-semibold text-blue-300 hover:text-white border border-blue-500/30 transition">
-                    Phân tích AI
-                  </button>
-                </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" data-action="open-ai" data-vid="${esc(v.video_id)}" class="card-btn card-btn-primary flex-1">
+                  Phân tích AI
+                </button>
+                <button type="button" data-action="open-spy" data-vid="${esc(v.video_id)}" class="card-btn" title="Soi thẻ từ khóa ẩn & điểm SEO">
+                  Soi từ khóa
+                </button>
+                <button type="button" data-action="open-vph" data-vid="${esc(v.video_id)}" class="card-btn" title="Xem biểu đồ tăng trưởng">
+                  Biểu đồ
+                </button>
               </div>
             </div>
           </article>
@@ -369,15 +376,15 @@
       tableBody.innerHTML = state.videos.map((v) => {
         const badgeCls = outlierBadgeClass(v.outlier_score);
         return `
-          <tr class="hover:bg-[#151d2f] transition">
+          <tr class="hover:bg-[var(--bg-elevated)] transition">
             <td class="py-2.5 px-4 max-w-md">
               <div class="flex items-center gap-3">
-                <img src="${esc(v.thumbnail)}" alt="" loading="lazy" class="w-16 h-9 rounded object-cover shrink-0 border border-[#1f2a40]" />
+                <img src="${esc(v.thumbnail)}" alt="" loading="lazy" class="w-16 h-9 rounded object-cover shrink-0 border border-[var(--border-subtle)]" />
                 <div class="min-w-0">
                   <a href="${esc(v.url)}" target="_blank" rel="noopener" class="text-xs font-semibold text-slate-100 hover:text-blue-400 line-clamp-2">
                     ${esc(v.title)}
                   </a>
-                  ${v.has_ai_cache ? '<span class="inline-block mt-0.5 text-[10px] text-blue-400">● Đã lưu phân tích AI</span>' : ""}
+                  ${v.has_ai_cache ? '<span class="inline-block mt-0.5 text-xs text-blue-400">● Đã lưu phân tích AI</span>' : ""}
                 </div>
               </div>
             </td>
@@ -393,15 +400,15 @@
             <td class="py-2.5 px-4 text-right whitespace-nowrap">
               <div class="inline-flex items-center gap-1.5">
                 <button type="button" data-action="open-spy" data-vid="${esc(v.video_id)}"
-                  class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] text-cyan-300">
+                  class="px-2 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs text-cyan-300">
                   Soi từ khóa
                 </button>
                 <button type="button" data-action="open-vph" data-vid="${esc(v.video_id)}"
-                  class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] text-slate-300">
+                  class="px-2 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs text-slate-300">
                   Biểu đồ
                 </button>
                 <button type="button" data-action="open-ai" data-vid="${esc(v.video_id)}"
-                  class="px-2.5 py-1 rounded bg-[#0066ff] hover:bg-[#1a75ff] text-[11px] font-semibold text-white">
+                  class="px-2.5 py-1 rounded bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white">
                   Phân tích AI
                 </button>
               </div>
@@ -419,19 +426,19 @@
       const items = data.items || [];
       const bar = $("kwRecentBar");
       if (!items.length) {
-        bar.innerHTML = `<span class="text-slate-500">Gợi ý bấm thử ngay:</span>
+        bar.innerHTML = `<span class="text-slate-400">Gợi ý bấm thử ngay:</span>
           ${["hố đen vũ trụ", "kính viễn vọng james webb", "nghịch lý fermi", "black hole"].map((sample) =>
-            `<button type="button" data-kw="${esc(sample)}" class="kw-quick-pill px-2.5 py-1 rounded-full bg-[#172033] hover:bg-[#212e49] text-slate-300 border border-[#263450] transition">${esc(sample)}</button>`
+            `<button type="button" data-kw="${esc(sample)}" class="kw-quick-pill px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] hover:bg-[#212e49] text-slate-300 border border-[var(--border-input)] transition">${esc(sample)}</button>`
           ).join("")}`;
         return;
       }
 
-      bar.innerHTML = `<span class="text-slate-500 mr-1">Từ khóa đã tra cứu:</span>` +
+      bar.innerHTML = `<span class="text-slate-400 mr-1">Từ khóa đã tra cứu:</span>` +
         items.map((it) => {
           const scoreColor = it.overall_score >= 60 ? "text-emerald-400" : (it.overall_score >= 42 ? "text-amber-400" : "text-rose-400");
           return `
             <button type="button" data-kw="${esc(it.keyword_display)}"
-              class="kw-quick-pill px-2.5 py-1 rounded-full bg-[#172033] hover:bg-[#212e49] border border-[#263450] text-slate-200 inline-flex items-center gap-1.5 transition">
+              class="kw-quick-pill px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] hover:bg-[#212e49] border border-[var(--border-input)] text-slate-200 inline-flex items-center gap-1.5 transition">
               <span>${esc(it.keyword_display)}</span>
               <span class="font-mono-num font-bold ${scoreColor}">${it.overall_score}đ</span>
             </button>
@@ -513,7 +520,7 @@
     const compTextColor = comp <= 45 ? "text-emerald-400" : (comp <= 70 ? "text-amber-400" : "text-rose-400");
     $("kwCompNum").className = `font-bold font-mono-num ${compTextColor}`;
     $("kwCompNum").textContent = `${comp}/100`;
-    $("kwCompBar").className = `h-full rounded-full transition-all duration-500 ${compColor}`;
+    $("kwCompBar").className = `h-full rounded-full transition-[width] duration-500 ${compColor}`;
     $("kwCompBar").style.width = `${comp}%`;
 
     const st = r.stats || {};
@@ -526,29 +533,29 @@
     $("kwAutocompleteList").innerHTML = autoList.length
       ? autoList.map((s) => `
           <button type="button" data-kw="${esc(s)}"
-            class="kw-quick-pill px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#0066ff]/20 border border-[#263450] hover:border-blue-500/40 text-xs text-slate-200 flex items-center gap-1.5 transition">
+            class="kw-quick-pill px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[#0066ff]/20 border border-[var(--border-input)] hover:border-blue-500/40 text-xs text-slate-200 flex items-center gap-1.5 transition">
             <span>${esc(s)}</span>
             <i data-lucide="arrow-up-right" class="w-3 h-3 text-blue-400"></i>
           </button>
         `).join("")
-      : `<span class="text-xs text-slate-500">Chưa có gợi ý mở rộng cho cụm từ này.</span>`;
+      : `<span class="text-xs text-slate-400">Chưa có gợi ý mở rộng cho cụm từ này.</span>`;
 
     const rel = r.related_terms || [];
     $("kwRelatedTableBody").innerHTML = rel.length
       ? rel.map((item) => `
-          <tr class="hover:bg-[#151d2f]">
+          <tr class="hover:bg-[var(--bg-elevated)]">
             <td class="py-2 pr-2 font-medium text-slate-200">${esc(item.term)}</td>
             <td class="py-2 px-2 text-right font-mono-num text-slate-400">${item.count}</td>
             <td class="py-2 px-2 text-right font-mono-num text-emerald-400">${fmtCompact(item.avg_views)}</td>
             <td class="py-2 pl-2 text-right">
               <button type="button" data-kw="${esc(item.suggested_query)}"
-                class="kw-quick-pill px-2 py-0.5 rounded bg-[#172033] hover:bg-[#0066ff] text-[11px] text-blue-300 hover:text-white transition">
+                class="kw-quick-pill px-2 py-0.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--brand-blue)] text-xs text-blue-300 hover:text-white transition">
                 Chấm điểm
               </button>
             </td>
           </tr>
         `).join("")
-      : `<tr><td colspan="4" class="py-4 text-center text-slate-500">Chưa đủ cụm từ lặp lại.</td></tr>`;
+      : `<tr><td colspan="4" class="py-4 text-center text-slate-400">Chưa đủ cụm từ lặp lại.</td></tr>`;
 
     const topCh = r.top_channels || [];
     $("kwTopChannelsList").innerHTML = topCh.map((ch) => {
@@ -556,10 +563,10 @@
         (c) => c.channel_name.toLowerCase() === ch.channel_name.toLowerCase()
       );
       const trackBtn = alreadyTracked
-        ? `<span class="text-[11px] text-emerald-400 font-medium">Đang theo dõi</span>`
+        ? `<span class="text-xs text-emerald-400 font-medium">Đang theo dõi</span>`
         : (ch.channel_url
           ? `<button type="button" data-track-url="${esc(ch.channel_url)}" data-track-name="${esc(ch.channel_name)}"
-              class="track-from-kw-btn px-2.5 py-1 rounded bg-[#172033] hover:bg-[#0066ff] text-[11px] font-medium text-blue-300 hover:text-white border border-[#2b3b5c] transition">
+              class="track-from-kw-btn px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--brand-blue)] text-xs font-medium text-blue-300 hover:text-white border border-[#2b3b5c] transition">
               + Theo dõi kênh
             </button>`
           : "");
@@ -571,7 +578,7 @@
               <span>${esc(ch.channel_name)}</span>
               ${ch.is_verified ? '<span class="text-blue-400" title="Kênh đã xác minh">✓</span>' : ""}
             </div>
-            <div class="text-[11px] text-slate-400 font-mono-num">
+            <div class="text-xs text-slate-400 font-mono-num">
               ${ch.video_count} video trang nhất • Tổng ${fmtCompact(ch.total_views)} lượt xem
             </div>
           </div>
@@ -594,11 +601,11 @@
       }));
 
       return `
-        <tr class="hover:bg-[#151d2f]">
-          <td class="py-2.5 px-4 text-xs font-mono-num text-slate-500">${v.rank}</td>
+        <tr class="hover:bg-[var(--bg-elevated)]">
+          <td class="py-2.5 px-4 text-xs font-mono-num text-slate-400">${v.rank}</td>
           <td class="py-2.5 px-3 max-w-md">
             <div class="flex items-center gap-3">
-              <img src="${esc(v.thumbnail)}" alt="" loading="lazy" class="w-16 h-9 rounded object-cover shrink-0 border border-[#1f2a40]" />
+              <img src="${esc(v.thumbnail)}" alt="" loading="lazy" class="w-16 h-9 rounded object-cover shrink-0 border border-[var(--border-subtle)]" />
               <a href="${esc(v.url)}" target="_blank" rel="noopener" class="text-xs font-semibold text-slate-100 hover:text-blue-400 line-clamp-2">
                 ${esc(v.title)}
               </a>
@@ -612,11 +619,11 @@
           <td class="py-2.5 px-4 text-right whitespace-nowrap">
             <div class="inline-flex items-center gap-1.5">
               <button type="button" data-action="open-spy" data-vid="${esc(v.video_id)}"
-                class="px-2 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] font-medium text-cyan-300 transition">
+                class="px-2 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs font-medium text-cyan-300 transition">
                 Soi từ khóa
               </button>
               <button type="button" data-ext-ai="${payloadAttr}"
-                class="ext-ai-btn px-2.5 py-1 rounded bg-[#0066ff]/20 hover:bg-[#0066ff] text-[11px] font-semibold text-blue-300 hover:text-white border border-blue-500/30 transition">
+                class="ext-ai-btn px-2.5 py-1 rounded bg-[#0066ff]/20 hover:bg-[var(--brand-blue)] text-xs font-semibold text-blue-300 hover:text-white border border-blue-500/30 transition">
                 Phân tích AI
               </button>
             </div>
@@ -630,16 +637,16 @@
   function predictionBadgeHtml(prediction, score) {
     const p = String(prediction || "High");
     if (p === "Very High") {
-      return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 font-mono-num">
+      return `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 font-mono-num">
         Dự báo lượt xem: Rất Cao • ${score}đ
       </span>`;
     }
     if (p === "Medium") {
-      return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/35 font-mono-num">
+      return `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-400 border border-amber-500/35 font-mono-num">
         Dự báo lượt xem: Khá • ${score}đ
       </span>`;
     }
-    return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/15 text-cyan-400 border border-cyan-500/35 font-mono-num">
+    return `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-cyan-500/15 text-cyan-400 border border-cyan-500/35 font-mono-num">
       Dự báo lượt xem: Cao • ${score}đ
     </span>`;
   }
@@ -653,7 +660,7 @@
       const active = btn.dataset.ideaTab === state.ideaTab;
       btn.className = active
         ? "idea-tab-btn px-3 py-1.5 rounded-md text-xs font-semibold bg-[#0066ff]/20 text-blue-300 border border-blue-500/35"
-        : "idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[#172033] text-slate-400 hover:text-white border border-transparent";
+        : "idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-elevated)] text-slate-400 hover:text-white border border-transparent";
     });
   }
 
@@ -700,12 +707,12 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               ${predictionBadgeHtml(idea.prediction, idea.score)}
-              ${hasBlueprint ? '<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">Đã viết sẵn kịch bản</span>' : ""}
+              ${hasBlueprint ? '<span class="px-2 py-0.5 rounded text-xs font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">Đã viết sẵn kịch bản</span>' : ""}
             </div>
             <div class="flex items-center gap-1.5">
               ${!isSaved
                 ? `<button type="button" data-idea-status="saved" data-idea-id="${idea.id}"
-                    class="px-2.5 py-1 rounded bg-[#172033] hover:bg-emerald-600/25 text-xs font-medium text-emerald-400 border border-emerald-500/25 transition">
+                    class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:bg-emerald-600/25 text-xs font-medium text-emerald-400 border border-emerald-500/25 transition">
                     ★ Lưu lại
                   </button>`
                 : `<button type="button" data-idea-status="new" data-idea-id="${idea.id}"
@@ -715,7 +722,7 @@
               }
               ${!isDismissed
                 ? `<button type="button" data-idea-status="dismissed" data-idea-id="${idea.id}"
-                    class="px-2 py-1 rounded bg-[#172033] hover:bg-rose-500/20 text-xs text-slate-400 hover:text-rose-300 transition">
+                    class="px-2 py-1 rounded bg-[var(--bg-elevated)] hover:bg-rose-500/20 text-xs text-slate-400 hover:text-rose-300 transition">
                     Bỏ qua
                   </button>`
                 : `<button type="button" data-idea-delete="${idea.id}"
@@ -730,21 +737,21 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div class="panel-elevated p-2.5">
-              <div class="text-[10px] font-semibold uppercase tracking-wider text-blue-400 mb-0.5">Cách mở đầu 15 giây đầu</div>
+              <div class="text-xs font-semibold uppercase tracking-wider text-blue-400 mb-0.5">Cách mở đầu 15 giây đầu</div>
               <div class="text-slate-300 leading-relaxed">${esc(idea.hook_angle || "Đặt câu hỏi nghịch lý tạo sự tò mò ngay câu đầu tiên.")}</div>
             </div>
             <div class="panel-elevated p-2.5">
-              <div class="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 mb-0.5">Bố cục Ảnh bìa gợi ý</div>
+              <div class="text-xs font-semibold uppercase tracking-wider text-cyan-400 mb-0.5">Bố cục Ảnh bìa gợi ý</div>
               <div class="text-slate-300 leading-relaxed">${esc(idea.thumbnail_concept || "Chủ thể tương phản mạnh + 3 chữ ngắn gọn gây tò mò.")}</div>
             </div>
           </div>
 
-          <div class="pt-2 border-t border-[#1f2a40] flex flex-wrap items-center justify-between gap-2">
-            <span class="text-[11px] text-slate-500 truncate max-w-xs" title="${esc(idea.inspired_by)}">
+          <div class="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs text-slate-400 truncate max-w-xs" title="${esc(idea.inspired_by)}">
               Bắt sóng từ: ${esc(idea.inspired_by || "Xu hướng video đột phá của đối thủ")}
             </span>
             <button type="button" data-idea-blueprint="${idea.id}"
-              class="px-3 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white flex items-center gap-1.5 transition">
+              class="px-3 py-1.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white flex items-center gap-1.5 transition">
               <span>${hasBlueprint ? "Xem Kịch bản & Từ khóa" : "Viết Kịch bản & Từ khóa"}</span>
             </button>
           </div>
@@ -827,9 +834,9 @@
     const tagsRaw = (idea.seo_tags || "").split(",").map((t) => t.trim()).filter(Boolean);
     $("blueprintTagsPills").innerHTML = tagsRaw.length
       ? tagsRaw.map((t) =>
-          `<span class="px-2 py-0.5 rounded bg-[#0d1320] border border-[#263450] text-[11px] text-cyan-300">${esc(t)}</span>`
+          `<span class="px-2 py-0.5 rounded bg-[var(--bg-sidebar)] border border-[var(--border-input)] text-xs text-cyan-300">${esc(t)}</span>`
         ).join("")
-      : `<span class="text-xs text-slate-500">Không có thẻ từ khóa.</span>`;
+      : `<span class="text-xs text-slate-400">Không có thẻ từ khóa.</span>`;
 
     $("copySeoTagsBtn").dataset.tags = tagsRaw.join(", ");
     $("blueprintMarkdownBody").innerHTML = window.marked
@@ -851,16 +858,16 @@
       const items = data.items || [];
       const bar = $("spyRecentBar");
       if (!items.length) {
-        bar.innerHTML = `<span class="text-slate-500">Mẹo: Bạn có thể bấm nút <strong class="text-cyan-300">Soi từ khóa</strong> trên bất kỳ video nào ở mục Video Đột Phá / Nghiên Cứu Từ Khóa hoặc dán đường dẫn vào ô trên.</span>`;
+        bar.innerHTML = `<span class="text-slate-400">Mẹo: Bạn có thể bấm nút <strong class="text-cyan-300">Soi từ khóa</strong> trên bất kỳ video nào ở mục Video Đột Phá / Nghiên Cứu Từ Khóa hoặc dán đường dẫn vào ô trên.</span>`;
         return;
       }
-      bar.innerHTML = `<span class="text-slate-500 mr-1">Video đã soi gần đây:</span>` +
+      bar.innerHTML = `<span class="text-slate-400 mr-1">Video đã soi gần đây:</span>` +
         items.map((it) => {
           const c = it.seo_score >= 65 ? "text-emerald-400" : (it.seo_score >= 40 ? "text-amber-400" : "text-rose-400");
           const shortTitle = it.title.length > 34 ? it.title.slice(0, 34) + "…" : it.title;
           return `
             <button type="button" data-spy-vid="${esc(it.video_id)}"
-              class="px-2.5 py-1 rounded-full bg-[#172033] hover:bg-[#212e49] border border-[#263450] text-slate-200 inline-flex items-center gap-1.5 transition">
+              class="px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] hover:bg-[#212e49] border border-[var(--border-input)] text-slate-200 inline-flex items-center gap-1.5 transition">
               <span>${esc(shortTitle)}</span>
               <span class="font-mono-num font-bold ${c}">${it.seo_score}đ</span>
             </button>
@@ -979,7 +986,7 @@
         </span>
         <div class="min-w-0 flex-1">
           <div class="font-medium ${item.passed ? "text-slate-200" : "text-slate-300"}">${esc(item.label)}</div>
-          <div class="text-[11px] text-slate-500 font-mono-num">${esc(item.detail)}</div>
+          <div class="text-xs text-slate-400 font-mono-num">${esc(item.detail)}</div>
         </div>
       </div>
     `).join("");
@@ -992,7 +999,7 @@
             ★ ${esc(kw)}
           </button>`
         ).join("")
-      : `<span class="text-xs text-slate-500">Chưa có từ khóa nào xuất hiện đủ ở cả 3 vị trí.</span>`;
+      : `<span class="text-xs text-slate-400">Chưa có từ khóa nào xuất hiện đủ ở cả 3 vị trí.</span>`;
 
     const tags = r.tags || [];
     $("spyTagsQuotaLabel").textContent = `${tags.length} thẻ (${r.tags_char_len || 0}/500 ký tự)`;
@@ -1002,7 +1009,7 @@
           const isTripled = tripled.includes(t);
           const cls = isTripled
             ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-            : "bg-[#0d1320] hover:bg-[#0066ff]/20 border-[#263450] text-slate-200";
+            : "bg-[var(--bg-sidebar)] hover:bg-[#0066ff]/20 border-[var(--border-input)] text-slate-200";
           return `<button type="button" data-inspect-kw="${esc(t)}"
             class="px-2.5 py-1 rounded border text-xs transition ${cls}" title="Bấm để kiểm tra độ cạnh tranh của từ khóa này">
             ${esc(t)}
@@ -1013,7 +1020,7 @@
     const chaps = r.chapters || [];
     $("spyChaptersList").innerHTML = chaps.length
       ? chaps.map((c) => `<div><span class="text-blue-400">${fmtSecToClock(c.start_time)}</span> — ${esc(c.title)}</div>`).join("")
-      : `<div class="text-slate-500">Video không chia phân đoạn thời gian.</div>`;
+      : `<div class="text-slate-400">Video không chia phân đoạn thời gian.</div>`;
     $("spyFullDescription").textContent = r.description || "(Không có nội dung mô tả)";
 
     if (r.ai_boost) {
@@ -1027,7 +1034,7 @@
     if (!boost) return;
     $("spyBoostResultBox").classList.remove("hidden");
     $("spyBoostTitles").innerHTML = (boost.optimized_titles || []).map((t) =>
-      `<li class="font-semibold">${esc(t)} <span class="text-[11px] text-slate-400 font-mono-num">(${t.length} ký tự)</span></li>`
+      `<li class="font-semibold">${esc(t)} <span class="text-xs text-slate-400 font-mono-num">(${t.length} ký tự)</span></li>`
     ).join("");
     $("spyBoostDesc").textContent = boost.optimized_desc_intro || "";
 
@@ -1036,7 +1043,7 @@
     $("spyBoostTagsHeader").textContent = `Bộ Thẻ Tối Ưu Mới (${bTags.length} thẻ • ${totalChars}/500 ký tự)`;
     $("copyBoostTagsBtn").dataset.tags = bTags.join(", ");
     $("spyBoostTagsList").innerHTML = bTags.map((t) =>
-      `<span class="px-2 py-0.5 rounded bg-[#0d1320] border border-[#263450] text-[11px] text-cyan-300">${esc(t)}</span>`
+      `<span class="px-2 py-0.5 rounded bg-[var(--bg-sidebar)] border border-[var(--border-input)] text-xs text-cyan-300">${esc(t)}</span>`
     ).join("");
 
     $("spyBoostNotes").innerHTML = (boost.strategy_notes || []).map((n) => `<li>${esc(n)}</li>`).join("");
@@ -1229,17 +1236,17 @@
     combined.splice(insertIdx, 0, ...draftCards);
 
     grid.innerHTML = combined.slice(0, 6).map((item) => {
-      const ringCls = item.isDraft ? "ring-2 ring-[#0066ff] rounded-xl p-1.5 -m-1.5" : "";
+      const ringCls = item.isDraft ? "ring-2 ring-[var(--brand-blue)] rounded-xl p-1.5 -m-1.5" : "";
       const initial = (item.channel_name || "Y").trim().charAt(0).toUpperCase();
       return `
         <div class="flex flex-col gap-2.5 ${ringCls}">
           <div class="relative aspect-video rounded-xl overflow-hidden bg-black/20">
             <img src="${esc(item.thumbnail)}" alt="${esc(item.title)}" class="w-full h-full object-cover" />
             ${item.badge
-              ? `<span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-[#0066ff] text-white text-[10px] font-bold shadow">${esc(item.badge)}</span>`
+              ? `<span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-[var(--brand-blue)] text-white text-xs font-bold shadow">${esc(item.badge)}</span>`
               : ""
             }
-            <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/85 text-white text-[11px] font-mono-num font-medium">
+            <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/85 text-white text-xs font-mono-num font-medium">
               ${esc(item.duration_text)}
             </span>
           </div>
@@ -1338,7 +1345,7 @@
               <div class="h-full bg-emerald-500 rounded-full" style="width: ${Math.min(100, sb)}%"></div>
             </div>
           </div>
-          <p class="text-[11px] text-slate-400">${esc(c.comment || "")}</p>
+          <p class="text-xs text-slate-400">${esc(c.comment || "")}</p>
         </div>
       `;
     }).join("");
@@ -1353,18 +1360,18 @@
 
     tbody.innerHTML = kws.length
       ? kws.map((item) => `
-          <tr class="hover:bg-[#151d2f]">
+          <tr class="hover:bg-[var(--bg-elevated)]">
             <td class="py-2.5 px-4 font-medium text-slate-200">${esc(item.keyword)}</td>
             <td class="py-2.5 px-3 text-right font-mono-num text-blue-400 font-semibold">${item.count}</td>
             <td class="py-2.5 px-4 text-right">
               <button type="button" data-inspect-kw="${esc(item.keyword)}"
-                class="px-2.5 py-1 rounded bg-[#172033] hover:bg-[#0066ff] text-xs font-medium text-blue-300 hover:text-white transition">
+                class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--brand-blue)] text-xs font-medium text-blue-300 hover:text-white transition">
                 Kiểm tra độ cạnh tranh →
               </button>
             </td>
           </tr>
         `).join("")
-      : `<tr><td colspan="3" class="py-8 text-center text-slate-500">Chưa có dữ liệu từ khóa.</td></tr>`;
+      : `<tr><td colspan="3" class="py-8 text-center text-slate-400">Chưa có dữ liệu từ khóa.</td></tr>`;
 
     if (state.charts.nicheKw) {
       state.charts.nicheKw.destroy();
@@ -1487,7 +1494,7 @@
       const dBuckets = r.duration_buckets || [];
       $("auditDurationTable").innerHTML = dBuckets.map((b) => `
         <div class="panel-elevated px-3 py-2 flex items-center justify-between">
-          <span class="font-medium text-slate-200">${esc(b.bucket)} <span class="text-slate-500">(${b.video_count} video)</span></span>
+          <span class="font-medium text-slate-200">${esc(b.bucket)} <span class="text-slate-400">(${b.video_count} video)</span></span>
           <span class="font-mono-num text-slate-300">
             TB gấp <strong class="text-blue-400">${b.avg_outlier}x</strong> • Thắng <strong class="text-emerald-400">${b.win_rate}%</strong> • ${fmtCompact(b.avg_views)} xem
           </span>
@@ -1523,7 +1530,7 @@
       const tPats = r.title_patterns || [];
       $("auditPatternTable").innerHTML = tPats.map((p) => `
         <div class="panel-elevated px-3 py-2 flex items-center justify-between">
-          <span class="font-medium text-slate-200">${esc(p.pattern)} <span class="text-slate-500">(${p.video_count} video)</span></span>
+          <span class="font-medium text-slate-200">${esc(p.pattern)} <span class="text-slate-400">(${p.video_count} video)</span></span>
           <span class="font-mono-num text-slate-300">
             TB gấp <strong class="text-cyan-400">${p.avg_outlier}x</strong> • Thắng <strong class="text-emerald-400">${p.win_rate}%</strong>
           </span>
@@ -1557,7 +1564,7 @@
 
       // Bảng xếp hạng kênh
       $("auditLeaderboardBody").innerHTML = (r.channel_leaderboard || []).map((c) => `
-        <tr class="hover:bg-[#151d2f]">
+        <tr class="hover:bg-[var(--bg-elevated)]">
           <td class="py-2.5 px-4 font-semibold text-slate-100">${esc(c.channel_name)}</td>
           <td class="py-2.5 px-3 text-right font-mono-num text-slate-300">${c.video_count}</td>
           <td class="py-2.5 px-3 text-right font-mono-num text-slate-200">${fmtCompact(c.median_views)}</td>
@@ -1569,12 +1576,12 @@
 
       const renderMiniCard = (v, isWinner) => `
         <div class="panel-elevated p-2.5 flex items-center gap-3">
-          <img src="${esc(v.thumbnail)}" alt="" class="w-20 h-11 rounded object-cover shrink-0 border border-[#1f2a40]" />
+          <img src="${esc(v.thumbnail)}" alt="" class="w-20 h-11 rounded object-cover shrink-0 border border-[var(--border-subtle)]" />
           <div class="min-w-0 flex-1">
             <a href="${esc(v.url)}" target="_blank" rel="noopener" class="text-xs font-semibold text-slate-100 hover:text-blue-400 line-clamp-1">
               ${esc(v.title)}
             </a>
-            <div class="mt-0.5 flex items-center justify-between text-[11px] text-slate-400">
+            <div class="mt-0.5 flex items-center justify-between text-xs text-slate-400">
               <span class="truncate">${esc(v.channel_name)}</span>
               <span class="font-mono-num font-bold ${isWinner ? "text-emerald-400" : "text-rose-400"}">
                 Gấp ${Number(v.outlier_score).toFixed(2)} lần • ${fmtCompact(v.views)} xem
@@ -1790,17 +1797,17 @@
   function renderTrackedChannelsPanel() {
     const box = $("trackedChannelsList");
     if (!state.channels.length) {
-      box.innerHTML = `<div class="p-6 text-center text-xs text-slate-500">Chưa theo dõi kênh nào. Nhập @tên_kênh ở ô phía trên để bắt đầu.</div>`;
+      box.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Chưa theo dõi kênh nào. Nhập @tên_kênh ở ô phía trên để bắt đầu.</div>`;
       return;
     }
 
     box.innerHTML = state.channels.map((ch) => `
-      <div class="px-4 py-3 bg-[#0d1320] flex items-center justify-between gap-3">
+      <div class="px-4 py-3 bg-[var(--bg-sidebar)] flex items-center justify-between gap-3">
         <div class="min-w-0">
           <a href="${esc(ch.channel_url)}" target="_blank" rel="noopener" class="text-sm font-semibold text-slate-100 hover:text-blue-400 truncate block">
             ${esc(ch.channel_name)}
           </a>
-          <div class="text-[11px] text-slate-500 truncate">${esc(ch.channel_url)}</div>
+          <div class="text-xs text-slate-400 truncate">${esc(ch.channel_url)}</div>
         </div>
         <button type="button" data-del-channel="${esc(ch.channel_id)}" data-del-name="${esc(ch.channel_name)}"
           class="px-2.5 py-1 rounded bg-rose-500/10 hover:bg-rose-600 text-xs font-medium text-rose-400 hover:text-white border border-rose-500/25 transition shrink-0">
@@ -1848,7 +1855,7 @@
             <span>${r.channels_ok}/${r.channels_total} kênh (${r.videos_saved} video) • <strong class="text-slate-300">${esc(stText)}</strong></span>
           </div>`;
         }).join("")
-      : `<div class="text-slate-500">Chưa có lịch sử quét tự động.</div>`;
+      : `<div class="text-slate-400">Chưa có lịch sử quét tự động.</div>`;
   }
 
   async function loadVphHistoryChart(videoId) {
@@ -2021,7 +2028,16 @@
     }
   }
 
+  let aiModalTrigger = null;
+  function setBackgroundInert(on) {
+    for (const el of document.body.children) {
+      if (el.id !== "aiConfigModal" && el.id !== "toastContainer") el.inert = on;
+    }
+  }
+
   function openAiModal() {
+    aiModalTrigger = document.activeElement;
+    setBackgroundInert(true);
     $("modalApiKeyInput").value = getStoredApiKey();
     setModalModelStatus("");
     const currentModel = getStoredModel();
@@ -2043,6 +2059,9 @@
 
   function closeAiModal() {
     $("aiConfigModal").classList.add("hidden");
+    setBackgroundInert(false);
+    aiModalTrigger?.focus?.();
+    aiModalTrigger = null;
   }
 
   // ─── Gắn Sự Kiện Tương Tác ───────────────────────────────────────────────────
@@ -2134,13 +2153,13 @@
 
     $("modeGridBtn").addEventListener("click", () => {
       state.displayMode = "grid";
-      $("modeGridBtn").className = "px-2.5 py-1.5 rounded text-xs font-medium bg-[#172033] text-white flex items-center gap-1";
+      $("modeGridBtn").className = "px-2.5 py-1.5 rounded text-xs font-medium bg-[var(--bg-elevated)] text-white flex items-center gap-1";
       $("modeTableBtn").className = "px-2.5 py-1.5 rounded text-xs font-medium text-slate-400 hover:text-slate-200 flex items-center gap-1";
       renderOutliersList();
     });
     $("modeTableBtn").addEventListener("click", () => {
       state.displayMode = "table";
-      $("modeTableBtn").className = "px-2.5 py-1.5 rounded text-xs font-medium bg-[#172033] text-white flex items-center gap-1";
+      $("modeTableBtn").className = "px-2.5 py-1.5 rounded text-xs font-medium bg-[var(--bg-elevated)] text-white flex items-center gap-1";
       $("modeGridBtn").className = "px-2.5 py-1.5 rounded text-xs font-medium text-slate-400 hover:text-slate-200 flex items-center gap-1";
       renderOutliersList();
     });
@@ -2224,7 +2243,7 @@
       if (delBtn) {
         const cid = delBtn.dataset.delChannel;
         const cname = delBtn.dataset.delName;
-        if (!window.confirm(`Bạn có chắc muốn xóa kênh "${cname}" khỏi danh sách theo dõi?`)) return;
+        if (!window.confirm(`Xóa kênh "${cname}" khỏi danh sách theo dõi?`)) return;
         try {
           await apiFetch(`/api/channels/${encodeURIComponent(cid)}`, { method: "DELETE" });
           toast(`Đã xóa kênh ${cname}.`, "info");
@@ -2262,6 +2281,7 @@
       const ideaDelBtn = e.target.closest("[data-idea-delete]");
       if (ideaDelBtn) {
         const id = ideaDelBtn.dataset.ideaDelete;
+        if (!window.confirm("Xóa vĩnh viễn ý tưởng này? Không thể khôi phục.")) return;
         try {
           await apiFetch(`/api/ideas/${id}`, { method: "DELETE" });
           toast("Đã xóa vĩnh viễn ý tưởng.", "info");
@@ -2367,25 +2387,25 @@
     });
     $("simThemeDarkBtn").addEventListener("click", () => {
       state.abTest.simTheme = "dark";
-      $("simThemeDarkBtn").className = "px-2.5 py-1 rounded bg-[#172033] text-white font-medium";
+      $("simThemeDarkBtn").className = "px-2.5 py-1 rounded bg-[var(--bg-elevated)] text-white font-medium";
       $("simThemeLightBtn").className = "px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 font-medium";
       renderYoutubeHomeSimulator();
     });
     $("simThemeLightBtn").addEventListener("click", () => {
       state.abTest.simTheme = "light";
-      $("simThemeLightBtn").className = "px-2.5 py-1 rounded bg-[#172033] text-white font-medium";
+      $("simThemeLightBtn").className = "px-2.5 py-1 rounded bg-[var(--bg-elevated)] text-white font-medium";
       $("simThemeDarkBtn").className = "px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 font-medium";
       renderYoutubeHomeSimulator();
     });
     $("simDeviceDesktopBtn").addEventListener("click", () => {
       state.abTest.simDevice = "desktop";
-      $("simDeviceDesktopBtn").className = "px-2.5 py-1 rounded bg-[#172033] text-white font-medium";
+      $("simDeviceDesktopBtn").className = "px-2.5 py-1 rounded bg-[var(--bg-elevated)] text-white font-medium";
       $("simDeviceMobileBtn").className = "px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 font-medium";
       renderYoutubeHomeSimulator();
     });
     $("simDeviceMobileBtn").addEventListener("click", () => {
       state.abTest.simDevice = "mobile";
-      $("simDeviceMobileBtn").className = "px-2.5 py-1 rounded bg-[#172033] text-white font-medium";
+      $("simDeviceMobileBtn").className = "px-2.5 py-1 rounded bg-[var(--bg-elevated)] text-white font-medium";
       $("simDeviceDesktopBtn").className = "px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 font-medium";
       renderYoutubeHomeSimulator();
     });
@@ -2623,18 +2643,18 @@
       .map(
         (c) => `
       <div class="panel-elevated p-4 space-y-1.5">
-        <div class="text-[11px] font-medium text-slate-400">${esc(c.label)}</div>
+        <div class="text-xs font-medium text-slate-400">${esc(c.label)}</div>
         <div class="flex items-baseline justify-between gap-2">
           <div>
-            <span class="text-[10px] uppercase text-blue-400 font-semibold block">Kênh bạn</span>
+            <span class="text-xs uppercase text-blue-400 font-semibold block">Kênh bạn</span>
             <span class="${c.isText ? "text-xs font-bold" : "text-lg font-bold font-mono"} text-slate-100">${esc(c.myVal)}</span>
           </div>
           <div class="text-right">
-            <span class="text-[10px] uppercase text-amber-400 font-semibold block">Đối thủ</span>
+            <span class="text-xs uppercase text-amber-400 font-semibold block">Đối thủ</span>
             <span class="${c.isText ? "text-xs font-semibold" : "text-sm font-semibold font-mono"} text-slate-300">${esc(c.compVal)}</span>
           </div>
         </div>
-        <div class="text-[11px] text-slate-500 pt-1 border-t border-[#1f2a40]">${esc(c.sub)}</div>
+        <div class="text-xs text-slate-400 pt-1 border-t border-[var(--border-subtle)]">${esc(c.sub)}</div>
       </div>`
       )
       .join("");
@@ -2714,9 +2734,9 @@
       gapsEl.innerHTML = gaps
         .map(
           (g) => `
-        <button type="button" class="my-gap-kw-chip px-2.5 py-1.5 rounded-md bg-[#0b101b] hover:bg-[#172033] border border-blue-500/30 text-xs text-slate-200 flex items-center gap-1.5 transition" data-kw="${esc(g.keyword)}">
+        <button type="button" class="my-gap-kw-chip px-2.5 py-1.5 rounded-md bg-[var(--bg-input)] hover:bg-[var(--bg-elevated)] border border-blue-500/30 text-xs text-slate-200 flex items-center gap-1.5 transition" data-kw="${esc(g.keyword)}">
           <span class="font-medium text-blue-300">${esc(g.keyword)}</span>
-          <span class="text-[10px] text-slate-400 font-mono">(${g.comp_outlier_hits}x • ${fmtCompact(g.comp_avg_views)} views)</span>
+          <span class="text-xs text-slate-400 font-mono">(${g.comp_outlier_hits}x • ${fmtCompact(g.comp_avg_views)} views)</span>
         </button>`
         )
         .join("");
@@ -2741,15 +2761,15 @@
         .map((r) => {
           const badge =
             r.priority === "high"
-              ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/30">Ưu tiên cao</span>`
-              : `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">Gợi ý</span>`;
+              ? `<span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/30">Ưu tiên cao</span>`
+              : `<span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">Gợi ý</span>`;
           return `
-          <div class="p-3 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-1">
+          <div class="p-3 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] space-y-1">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-semibold text-slate-100">${esc(r.title)}</span>
               ${badge}
             </div>
-            <p class="text-[11px] text-slate-400 leading-relaxed">${esc(r.detail)}</p>
+            <p class="text-xs text-slate-400 leading-relaxed">${esc(r.detail)}</p>
           </div>`;
         })
         .join("");
@@ -2771,17 +2791,17 @@
         .map((v) => {
           const ageBadge = v.age_days !== null && v.age_days !== undefined
             ? (isNewGroup
-              ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">Mới ${v.age_days} ngày</span>`
-              : `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">${v.age_days} ngày</span>`)
-            : `<span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-700/60 text-slate-300">≥ 7 ngày</span>`;
+              ? `<span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">Mới ${v.age_days} ngày</span>`
+              : `<span class="px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">${v.age_days} ngày</span>`)
+            : `<span class="px-1.5 py-0.5 rounded text-xs bg-slate-700/60 text-slate-300">≥ 7 ngày</span>`;
 
           return `
-          <div class="flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[#0b101b] border border-[#1f2a40] hover:border-[#2e4063] transition">
+          <div class="flex items-center justify-between gap-2.5 p-2.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] hover:border-[#2e4063] transition">
             <a href="${esc(v.url)}" target="_blank" rel="noopener" class="flex items-center gap-2.5 min-w-0 flex-1">
-              <img src="${esc(v.thumbnail || "")}" alt="" class="w-20 h-12 rounded object-cover shrink-0 bg-[#172033]" />
+              <img src="${esc(v.thumbnail || "")}" alt="" class="w-20 h-12 rounded object-cover shrink-0 bg-[var(--bg-elevated)]" />
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-medium text-slate-100 line-clamp-2 hover:text-blue-400">${esc(v.title)}</div>
-                <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400 font-mono">
+                <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400 font-mono">
                   ${ageBadge}
                   <span>${fmtNum(v.views)} views</span>
                   <span>•</span>
@@ -2790,7 +2810,7 @@
               </div>
             </a>
             <button type="button" data-opt-my-vid="${esc(v.video_id)}" data-opt-my-title="${esc(v.title)}"
-              class="opt-my-vid-btn px-2.5 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-[11px] font-semibold text-white shrink-0 flex items-center gap-1 transition">
+              class="opt-my-vid-btn px-2.5 py-1.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white shrink-0 flex items-center gap-1 transition">
               <i data-lucide="sparkles" class="w-3 h-3"></i>
               <span>Tối ưu AI</span>
             </button>
@@ -2820,14 +2840,14 @@
       winnersEl.innerHTML = winnersList
         .map(
           (v) => `
-        <a href="${esc(v.url)}" target="_blank" rel="noopener" class="flex items-center gap-3 p-2 rounded-lg bg-[#0b101b] hover:bg-[#172033] border border-[#1f2a40] transition">
-          <img src="${esc(v.thumbnail || "")}" alt="" class="w-24 h-14 rounded object-cover shrink-0 bg-[#172033]" />
+        <a href="${esc(v.url)}" target="_blank" rel="noopener" class="flex items-center gap-3 p-2 rounded-lg bg-[var(--bg-input)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition">
+          <img src="${esc(v.thumbnail || "")}" alt="" class="w-24 h-14 rounded object-cover shrink-0 bg-[var(--bg-elevated)]" />
           <div class="min-w-0 flex-1">
             <div class="text-xs font-medium text-slate-100 line-clamp-2">${esc(v.title)}</div>
-            <div class="mt-1 flex items-center gap-2 text-[11px] text-slate-400 font-mono">
+            <div class="mt-1 flex items-center gap-2 text-xs text-slate-400 font-mono">
               <span>${fmtNum(v.views)} views</span>
               <span>•</span>
-              <span class="${outlierBadgeClass(v.outlier_score)} px-1.5 py-0.5 rounded text-[10px]">${v.outlier_score}x</span>
+              <span class="${outlierBadgeClass(v.outlier_score)} px-1.5 py-0.5 rounded text-xs">${v.outlier_score}x</span>
               <span>•</span>
               <span>${v.duration_min ?? "?"} phút</span>
             </div>
@@ -2879,21 +2899,21 @@
 
     box.classList.remove("hidden");
     box.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#1f2a40]">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
         <div>
           <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">${esc(opt.status_badge || "Tối ưu AI")}</span>
-            ${fromCache ? '<span class="text-[10px] text-emerald-400">● Đã lưu sẵn</span>' : ""}
+            <span class="px-2 py-0.5 rounded text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">${esc(opt.status_badge || "Tối ưu AI")}</span>
+            ${fromCache ? '<span class="text-xs text-emerald-400">● Đã lưu sẵn</span>' : ""}
           </div>
           <h4 class="text-sm font-bold text-slate-100 mt-1">${esc(videoTitle)}</h4>
           ${opt.action_note ? `<p class="text-xs text-amber-300 mt-0.5">${esc(opt.action_note)}</p>` : ""}
         </div>
         <div class="flex items-center gap-2">
           <button type="button" id="refreshSingleMyOptBtn" data-vid="${esc(opt.video_id)}" data-title="${esc(videoTitle)}"
-            class="px-2.5 py-1 rounded bg-[#172033] hover:bg-[#22304c] text-[11px] text-slate-200 border border-[#283652]">
+            class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs text-slate-200 border border-[var(--border-subtle)]">
             Viết lại mới
           </button>
-          <button type="button" id="closeSingleMyOptBtn" class="px-2 py-1 rounded bg-[#172033] text-[11px] text-slate-400 hover:text-white">Đóng</button>
+          <button type="button" id="closeSingleMyOptBtn" class="px-2 py-1 rounded bg-[var(--bg-elevated)] text-xs text-slate-400 hover:text-white">Đóng</button>
         </div>
       </div>
 
@@ -2909,7 +2929,7 @@
           <div class="panel-elevated p-3 space-y-1.5">
             <div class="flex items-center justify-between">
               <span class="font-semibold text-emerald-400">2. Đoạn Mô tả mới chuẩn SEO</span>
-              <button type="button" class="copy-text-btn px-2 py-0.5 rounded bg-emerald-600/25 hover:bg-emerald-600 text-[10px] text-emerald-200 hover:text-white" data-copy-text="${esc(opt.new_description || "")}">
+              <button type="button" class="copy-text-btn px-2 py-0.5 rounded bg-emerald-600/25 hover:bg-emerald-600 text-xs text-emerald-200 hover:text-white" data-copy-text="${esc(opt.new_description || "")}">
                 Sao chép Mô tả
               </button>
             </div>
@@ -2921,12 +2941,12 @@
           <div class="panel-elevated p-3 space-y-2">
             <div class="flex items-center justify-between">
               <span class="font-semibold text-cyan-400">3. Bộ Thẻ Tag mới (${(opt.new_tags || []).length} thẻ • ${tagsJoined.length}/500 ký tự)</span>
-              <button type="button" class="copy-text-btn px-2 py-0.5 rounded bg-[#0066ff] hover:bg-[#1a75ff] text-[10px] font-semibold text-white" data-copy-text="${esc(tagsJoined)}">
+              <button type="button" class="copy-text-btn px-2 py-0.5 rounded bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white" data-copy-text="${esc(tagsJoined)}">
                 Sao chép Tags
               </button>
             </div>
             <div class="flex flex-wrap gap-1.5">
-              ${(opt.new_tags || []).map((t) => `<span class="px-2 py-0.5 rounded bg-[#0b101b] border border-[#263450] text-[11px] text-cyan-300">${esc(t)}</span>`).join("")}
+              ${(opt.new_tags || []).map((t) => `<span class="px-2 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-cyan-300">${esc(t)}</span>`).join("")}
             </div>
           </div>
 
@@ -3013,7 +3033,7 @@
     if (!aiPlan || !aiPlan.report_md) {
       state.myAiPlanMd = "";
       contentEl.innerHTML = `
-        <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] text-xs text-slate-400">
+        <div class="p-4 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs text-slate-400">
           Bấm <strong>"Đề xuất Tối ưu Kênh bằng AI"</strong> để Gemini đọc dữ liệu kênh của bạn + đối thủ và lập kế hoạch tối ưu Tiêu đề, Ảnh bìa, Thẻ Tag, Từ khóa chi tiết.
         </div>`;
       exportBtn.classList.add("hidden");
@@ -3051,7 +3071,7 @@
     contentEl.innerHTML = `
       <div class="space-y-5">
         <!-- 1. Chẩn đoán Tổng quan -->
-        <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-3">
+        <div class="p-4 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] space-y-3">
           <div class="text-xs font-semibold uppercase tracking-wider text-blue-400">1. Chẩn đoán Vị thế Kênh</div>
           ${diag.summary ? `<p class="text-xs text-slate-200 leading-relaxed">${esc(diag.summary)}</p>` : ""}
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -3072,34 +3092,34 @@
 
         <!-- 2. Từ khóa, Thẻ Tag & Quy tắc Ảnh bìa -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-3">
+          <div class="p-4 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div class="text-xs font-semibold uppercase tracking-wider text-blue-400">2. Từ khóa Ngách &amp; Bộ Thẻ Tag Kênh</div>
-              ${allChannelTags ? `<button type="button" class="ai-copy-btn px-2.5 py-1 rounded bg-[#172033] hover:bg-[#0066ff] text-[11px] font-medium text-slate-200 transition" data-copy="${esc(allChannelTags)}">Sao chép tất cả Tags</button>` : ""}
+              ${allChannelTags ? `<button type="button" class="ai-copy-btn px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--brand-blue)] text-xs font-medium text-slate-200 transition" data-copy="${esc(allChannelTags)}">Sao chép tất cả Tags</button>` : ""}
             </div>
             <div>
-              <div class="text-[11px] text-slate-400 mb-1.5">Từ khóa nên tập trung (bấm để soi từ khóa):</div>
+              <div class="text-xs text-slate-400 mb-1.5">Từ khóa nên tập trung (bấm để soi từ khóa):</div>
               <div class="flex flex-wrap gap-1.5">
-                ${(kt.niche_keywords || []).map((k) => `<button type="button" class="ai-inspect-kw-btn px-2 py-1 rounded bg-[#172033] hover:bg-blue-600/30 border border-blue-500/30 text-[11px] text-blue-300 transition" data-kw="${esc(k)}">${esc(k)}</button>`).join("")}
+                ${(kt.niche_keywords || []).map((k) => `<button type="button" class="ai-inspect-kw-btn px-2 py-1 rounded bg-[var(--bg-elevated)] hover:bg-blue-600/30 border border-blue-500/30 text-xs text-blue-300 transition" data-kw="${esc(k)}">${esc(k)}</button>`).join("")}
               </div>
             </div>
             <div>
-              <div class="text-[11px] text-slate-400 mb-1.5">Bộ Thẻ Tag đề xuất (${(kt.recommended_tags || []).length} tags):</div>
+              <div class="text-xs text-slate-400 mb-1.5">Bộ Thẻ Tag đề xuất (${(kt.recommended_tags || []).length} tags):</div>
               <div class="flex flex-wrap gap-1.5">
-                ${(kt.recommended_tags || []).map((t) => `<span class="px-2 py-0.5 rounded bg-[#111726] border border-[#263450] text-[11px] text-slate-300 font-mono">${esc(t)}</span>`).join("")}
+                ${(kt.recommended_tags || []).map((t) => `<span class="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-input)] text-xs text-slate-300 font-mono">${esc(t)}</span>`).join("")}
               </div>
             </div>
           </div>
 
-          <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-3">
+          <div class="p-4 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] space-y-3">
             <div class="text-xs font-semibold uppercase tracking-wider text-amber-400">3. Quy tắc Ảnh Bìa (Thumbnail) &amp; Thời lượng</div>
             <ul class="space-y-1.5 text-xs text-slate-300 list-disc list-inside">
               ${(kt.thumbnail_style_rules || []).map((r) => `<li>${esc(r)}</li>`).join("")}
             </ul>
             ${dr.target_duration ? `
-              <div class="pt-2 border-t border-[#1f2a40] space-y-1">
+              <div class="pt-2 border-t border-[var(--border-subtle)] space-y-1">
                 <div class="text-xs font-semibold text-emerald-400">Thời lượng mục tiêu: ${esc(dr.target_duration)}</div>
-                <p class="text-[11px] text-slate-400 leading-relaxed">${esc(dr.advice || "")}</p>
+                <p class="text-xs text-slate-400 leading-relaxed">${esc(dr.advice || "")}</p>
               </div>
             ` : ""}
           </div>
@@ -3112,24 +3132,24 @@
             ${ideas.map((v, idx) => {
               const tagsStr = (v.tags || []).join(", ");
               return `
-              <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] flex flex-col justify-between gap-2.5">
+              <div class="p-4 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] flex flex-col justify-between gap-2.5">
                 <div class="space-y-2">
                   <div class="flex items-start justify-between gap-2">
                     <div class="text-sm font-semibold text-slate-100">${idx + 1}. ${esc(v.title)}</div>
                   </div>
-                  <div class="p-2.5 rounded bg-[#111726] border border-amber-500/20 space-y-1">
+                  <div class="p-2.5 rounded bg-[var(--bg-surface)] border border-amber-500/20 space-y-1">
                     <div class="flex items-center justify-between gap-2">
-                      <span class="text-[10px] font-semibold uppercase text-amber-400">Gợi ý Ảnh bìa (Thumbnail)</span>
-                      ${v.thumbnail_text ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">Chữ: "${esc(v.thumbnail_text)}"</span>` : ""}
+                      <span class="text-xs font-semibold uppercase text-amber-400">Gợi ý Ảnh bìa (Thumbnail)</span>
+                      ${v.thumbnail_text ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-xs font-bold">Chữ: "${esc(v.thumbnail_text)}"</span>` : ""}
                     </div>
-                    <p class="text-[11px] text-slate-300 leading-relaxed">${esc(v.thumbnail_concept || "")}</p>
+                    <p class="text-xs text-slate-300 leading-relaxed">${esc(v.thumbnail_concept || "")}</p>
                   </div>
-                  <div class="text-[11px] text-slate-300"><span class="text-blue-400 font-semibold">Hook 15s đầu:</span> ${esc(v.hook_angle || "")}</div>
-                  <div class="text-[11px] text-slate-400"><span class="text-slate-300 font-medium">Từ khóa:</span> ${esc((v.keywords || []).join(" • "))}</div>
+                  <div class="text-xs text-slate-300"><span class="text-blue-400 font-semibold">Hook 15s đầu:</span> ${esc(v.hook_angle || "")}</div>
+                  <div class="text-xs text-slate-400"><span class="text-slate-300 font-medium">Từ khóa:</span> ${esc((v.keywords || []).join(" • "))}</div>
                 </div>
-                <div class="pt-2 border-t border-[#1f2a40] flex items-center justify-between gap-2">
-                  <div class="text-[10px] text-slate-400 truncate font-mono">${esc(tagsStr)}</div>
-                  ${tagsStr ? `<button type="button" class="ai-copy-btn shrink-0 px-2 py-1 rounded bg-[#172033] hover:bg-[#0066ff] text-[10px] text-slate-200 transition" data-copy="${esc(tagsStr)}">Copy Tags</button>` : ""}
+                <div class="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                  <div class="text-xs text-slate-400 truncate font-mono">${esc(tagsStr)}</div>
+                  ${tagsStr ? `<button type="button" class="ai-copy-btn shrink-0 px-2 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--brand-blue)] text-xs text-slate-200 transition" data-copy="${esc(tagsStr)}">Copy Tags</button>` : ""}
                 </div>
               </div>`;
             }).join("")}
@@ -3144,23 +3164,23 @@
               ${repacks.map((u) => {
                 const tagsStr = (u.new_tags || []).join(", ");
                 return `
-                <div class="p-4 rounded-lg bg-[#0b101b] border border-[#1f2a40] grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+                <div class="p-4 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
                   <div class="lg:col-span-4 space-y-1">
-                    <span class="text-[10px] uppercase font-semibold text-rose-400">Tiêu đề cũ</span>
+                    <span class="text-xs uppercase font-semibold text-rose-400">Tiêu đề cũ</span>
                     <div class="text-xs text-slate-400 line-through">${esc(u.original_title)}</div>
                   </div>
                   <div class="lg:col-span-4 space-y-1">
-                    <span class="text-[10px] uppercase font-semibold text-emerald-400">Đề xuất Tiêu đề mới (CTR cao)</span>
+                    <span class="text-xs uppercase font-semibold text-emerald-400">Đề xuất Tiêu đề mới (CTR cao)</span>
                     <ul class="space-y-1 text-xs font-medium text-slate-100 list-disc list-inside">
                       ${(u.new_titles || []).map((nt) => `<li>${esc(nt)}</li>`).join("")}
                     </ul>
                   </div>
                   <div class="lg:col-span-4 space-y-1.5">
-                    <span class="text-[10px] uppercase font-semibold text-amber-400">Ảnh bìa &amp; Tags mới</span>
-                    <p class="text-[11px] text-slate-300 leading-relaxed">${esc(u.new_thumbnail || "")}</p>
+                    <span class="text-xs uppercase font-semibold text-amber-400">Ảnh bìa &amp; Tags mới</span>
+                    <p class="text-xs text-slate-300 leading-relaxed">${esc(u.new_thumbnail || "")}</p>
                     <div class="flex items-center justify-between gap-2 pt-1">
-                      <span class="text-[10px] text-slate-400 truncate font-mono">${esc(tagsStr)}</span>
-                      ${tagsStr ? `<button type="button" class="ai-copy-btn shrink-0 px-2 py-0.5 rounded bg-[#172033] hover:bg-[#0066ff] text-[10px] text-slate-200 transition" data-copy="${esc(tagsStr)}">Copy Tags</button>` : ""}
+                      <span class="text-xs text-slate-400 truncate font-mono">${esc(tagsStr)}</span>
+                      ${tagsStr ? `<button type="button" class="ai-copy-btn shrink-0 px-2 py-0.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--brand-blue)] text-xs text-slate-200 transition" data-copy="${esc(tagsStr)}">Copy Tags</button>` : ""}
                     </div>
                   </div>
                 </div>`;
@@ -3175,10 +3195,10 @@
             <div class="text-xs font-semibold uppercase tracking-wider text-blue-400">6. Lộ trình Hành động 30 Ngày</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               ${weeks.map((w) => `
-                <div class="p-3.5 rounded-lg bg-[#0b101b] border border-[#1f2a40] space-y-2">
+                <div class="p-3.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] space-y-2">
                   <div class="text-xs font-bold text-slate-100">${esc(w.week)}</div>
-                  <div class="text-[11px] font-medium text-blue-300">${esc(w.focus)}</div>
-                  <ul class="space-y-1 text-[11px] text-slate-400 list-disc list-inside">
+                  <div class="text-xs font-medium text-blue-300">${esc(w.focus)}</div>
+                  <ul class="space-y-1 text-xs text-slate-400 list-disc list-inside">
                     ${(w.tasks || []).map((t) => `<li>${esc(t)}</li>`).join("")}
                   </ul>
                 </div>
@@ -3383,16 +3403,16 @@
       box.innerHTML = list
         .map(
           (ch) => `
-        <div class="p-3 rounded-lg bg-[#0b101b] border border-[#1f2a40] flex flex-col justify-between gap-2">
+        <div class="p-3 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] flex flex-col justify-between gap-2">
           <div class="flex items-start gap-2.5">
-            <img src="${esc(ch.sample_thumbnail || "")}" alt="" referrerpolicy="no-referrer" class="w-16 h-10 rounded object-cover shrink-0 bg-[#172033]" />
+            <img src="${esc(ch.sample_thumbnail || "")}" alt="" referrerpolicy="no-referrer" class="w-16 h-10 rounded object-cover shrink-0 bg-[var(--bg-elevated)]" />
             <div class="min-w-0 flex-1">
               <div class="text-xs font-semibold text-slate-100 truncate">${esc(ch.channel_name)}</div>
-              <div class="text-[11px] text-slate-400 truncate">${esc(ch.sample_title)}</div>
-              <div class="text-[10px] text-emerald-400 font-mono mt-0.5">${ch.hits_in_search} video top • Max ${fmtCompact(ch.top_video_views)} views</div>
+              <div class="text-xs text-slate-400 truncate">${esc(ch.sample_title)}</div>
+              <div class="text-xs text-emerald-400 font-mono mt-0.5">${ch.hits_in_search} video top • Max ${fmtCompact(ch.top_video_views)} views</div>
             </div>
           </div>
-          <button type="button" class="niche-add-comp-btn w-full py-1.5 rounded bg-[#172033] hover:bg-[#0066ff] border border-[#283652] text-[11px] font-semibold text-slate-200 hover:text-white transition"
+          <button type="button" class="niche-add-comp-btn w-full py-1.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--brand-blue)] border border-[var(--border-subtle)] text-xs font-semibold text-slate-200 hover:text-white transition"
             data-url="${esc(ch.channel_url)}" ${ch.already_added ? "disabled" : ""}>
             ${ch.already_added ? "Đã thêm vào đối thủ" : "+ Thêm & Quét kênh đối thủ"}
           </button>
@@ -3479,7 +3499,7 @@
           sumEl.classList.remove("hidden");
           sumEl.innerHTML = `
             <div><span class="font-semibold text-blue-300">Ngách AI nhận diện:</span> ${esc(res.niche_summary || "—")}</div>
-            <div class="mt-1 text-[11px] text-slate-400">Từ khóa AI đã quét: ${(res.search_queries || []).map((q) => `<code class="px-1.5 py-0.5 rounded bg-[#172033] text-slate-200 mr-1">${esc(q)}</code>`).join("")}</div>
+            <div class="mt-1 text-xs text-slate-400">Từ khóa AI đã quét: ${(res.search_queries || []).map((q) => `<code class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-slate-200 mr-1">${esc(q)}</code>`).join("")}</div>
           `;
         }
         renderDiscoveredCompetitors(
