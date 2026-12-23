@@ -1433,6 +1433,7 @@ class GenerateThumbnailRequest(BaseModel):
     thumbnail_text: str = ""
     api_key: str = ""
     image_model: str = ""
+    aspect_ratio: str = "16:9"
 
 
 class UploadThumbnailRequest(BaseModel):
@@ -1567,6 +1568,7 @@ def generate_ai_thumbnail_endpoint(req: GenerateThumbnailRequest):
             concept=req.thumbnail_concept.strip(),
             thumbnail_text=req.thumbnail_text.strip(),
             preferred_model=req.image_model.strip(),
+            aspect_ratio=req.aspect_ratio.strip() or "16:9",
         )
         ext = "jpg" if "jpeg" in mime or "jpg" in mime else "png"
         safe_vid = "".join(ch for ch in (req.video_id or "draft") if ch.isalnum() or ch in ("-", "_"))[:24] or "draft"

@@ -3488,6 +3488,13 @@
     }
 
     const tagsStr = (video.tags || []).join(", ");
+    const statusItem = (state.myVideoStatus?.items || []).find((x) => x.video_id === videoId);
+    const isShortVid = Boolean(
+      statusItem?.format === "short" ||
+      (video.duration && Number(video.duration) <= 61) ||
+      /#shorts\b/i.test(video.title || "")
+    );
+    const defaultAspect = isShortVid ? "9:16" : "16:9";
     mount.innerHTML = `
       <div class="space-y-4">
         <!-- Trình sửa Tiêu đề, Mô tả, Tags trực tiếp lên YouTube -->
@@ -3542,6 +3549,11 @@
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <select id="ytThumbAspectSelect" aria-label="Tỷ lệ ảnh bìa"
+              class="px-2.5 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] text-xs font-semibold text-amber-300">
+              <option value="16:9" ${defaultAspect === "16:9" ? "selected" : ""}>16:9 Video dài (1280×720)</option>
+              <option value="9:16" ${defaultAspect === "9:16" ? "selected" : ""}>9:16 Shorts dọc (720×1280)</option>
+            </select>
             <select id="ytThumbModelSelect" aria-label="Chọn model tạo ảnh bìa"
               class="px-2.5 py-1.5 rounded-md bg-[#0b101b] border border-[#263450] text-xs text-slate-200">
               <option value="">Tự động (Mới nhất / Chất lượng cao nhất)</option>
@@ -3552,7 +3564,7 @@
               <option value="gemini-2.5-flash-image">Gemini 2.5 Flash Image</option>
             </select>
             <button type="button" id="ytGenThumbBtn" class="px-3.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white transition">
-              Tạo Thumbnail AI (16:9)
+              Tạo Thumbnail AI (${defaultAspect})
             </button>
             <label class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs text-slate-200 cursor-pointer transition">
               <span>Chọn ảnh từ máy</span>
@@ -3639,6 +3651,11 @@
       }
     });
 
+    $("ytThumbAspectSelect")?.addEventListener("change", (e) => {
+      const ar = e.target.value || "16:9";
+      if ($("ytGenThumbBtn")) $("ytGenThumbBtn").textContent = `Tạo Thumbnail AI (${ar})`;
+    });
+
     $("ytGenThumbBtn")?.addEventListener("click", () => {
       generateAiThumbnailForVideo(videoId, $("ytEditTitle")?.value || video.title || "");
     });
@@ -3655,9 +3672,16 @@
     });
   }
 
-  function renderThumbCanvasWithText(bgImg) {
+  function renderThumbCanvasWithText(bgImg, aspectRatio = "16:9") {
     const canvas = $("ytThumbCanvas");
     if (!canvas || !bgImg) return;
+    const isVert = aspectRatio === "9:16";
+    canvas.width = isVert ? 720 : 1280;
+    canvas.height = isVert ? 1280 : 720;
+    canvas.className = isVert
+      ? "w-full max-w-[260px] aspect-[9/16] rounded-lg border border-[#283652] bg-[#0b101b]"
+      : "w-full max-w-lg aspect-video rounded-lg border border-[#283652] bg-[#0b101b]";
+
     const ctx = canvas.getContext("2d");
     const W = canvas.width;
     const H = canvas.height;
@@ -3673,32 +3697,32 @@
     if (!text || pos === "none") return;
 
     if (pos === "top") {
-      const grad = ctx.createLinearGradient(0, 0, 0, H * 0.42);
-      grad.addColorStop(0, "rgba(0,0,0,0.72)");
-      grad.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W, H * 0.42);
-    } else if (pos === "bottom") {
-      const grad = ctx.createLinearGradient(0, H * 0.58, 0, H);
-      grad.addColorStop(0, "rgba(0,0,0,0)");
-      grad.addColorStop(1, "rgba(0,0,0,0.78)");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, H * 0.58, W, H * 0.42);
-    } else if (pos === "left") {
-      const grad = ctx.createLinearGradient(0, 0, W * 0.55, 0);
+      const grad = ctx.createLinearGradient(0, 0, 0, H * 0.36);
       grad.addColorStop(0, "rgba(0,0,0,0.75)");
       grad.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W * 0.55, H);
+      ctx.fillRect(0, 0, W, H * 0.36);
+    } else if (pos === "bottom") {
+      const grad = ctx.createLinearGradient(0, H * 0.62, 0, H);
+      grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(1, "rgba(0,0,0,0.8)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, H * 0.62, W, H * 0.38);
+    } else if (pos === "left") {
+      const grad = ctx.createLinearGradient(0, 0, W * 0.6, 0);
+      grad.addColorStop(0, "rgba(0,0,0,0.75)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W * 0.6, H);
     }
 
     const colorMap = { yellow: "#FFE600", white: "#FFFFFF", orange: "#FF9500" };
     const fillCol = colorMap[$("ytThumbTextColor")?.value || "yellow"] || "#FFE600";
 
-    const maxW = pos === "left" ? W * 0.48 : W * 0.88;
-    let fontSize = pos === "left" ? 96 : 112;
+    const maxW = pos === "left" && !isVert ? W * 0.48 : W * 0.88;
+    let fontSize = isVert ? 78 : pos === "left" ? 96 : 112;
     ctx.textBaseline = "middle";
-    ctx.textAlign = pos === "left" ? "left" : "center";
+    ctx.textAlign = pos === "left" && !isVert ? "left" : "center";
 
     const wrapLines = (sz) => {
       ctx.font = `900 ${sz}px "Inter", "Segoe UI", Arial, sans-serif`;
@@ -3719,19 +3743,19 @@
     };
 
     let lines = wrapLines(fontSize);
-    while ((lines.length > 2 || lines.some((l) => ctx.measureText(l).width > maxW)) && fontSize > 52) {
+    while ((lines.length > (isVert ? 3 : 2) || lines.some((l) => ctx.measureText(l).width > maxW)) && fontSize > 42) {
       fontSize -= 6;
       lines = wrapLines(fontSize);
     }
 
     const lineH = fontSize * 1.15;
-    const x = pos === "left" ? 64 : W / 2;
-    let startY = 120;
-    if (pos === "bottom") startY = H - 120 - (lines.length - 1) * lineH;
+    const x = pos === "left" && !isVert ? 64 : W / 2;
+    let startY = isVert ? 190 : 120;
+    if (pos === "bottom") startY = H - (isVert ? 200 : 120) - (lines.length - 1) * lineH;
     else if (pos === "left") startY = H / 2 - ((lines.length - 1) * lineH) / 2;
 
     ctx.lineJoin = "round";
-    ctx.lineWidth = Math.max(12, Math.round(fontSize * 0.16));
+    ctx.lineWidth = Math.max(10, Math.round(fontSize * 0.16));
     ctx.strokeStyle = "#05070d";
     ctx.shadowColor = "rgba(0,0,0,0.85)";
     ctx.shadowBlur = 18;
@@ -3746,7 +3770,7 @@
     ctx.shadowColor = "transparent";
   }
 
-  function showGeneratedThumbPreview(videoId, imageSource, metaText, fallbackNote = "") {
+  function showGeneratedThumbPreview(videoId, imageSource, metaText, fallbackNote = "", aspectRatio = "16:9") {
     const wrap = $("ytThumbPreviewWrap");
     const canvas = $("ytThumbCanvas");
     const meta = $("ytThumbMetaText");
@@ -3766,8 +3790,8 @@
     const bgImg = new Image();
     bgImg.crossOrigin = "anonymous";
     bgImg.onload = () => {
-      renderThumbCanvasWithText(bgImg);
-      const redraw = () => renderThumbCanvasWithText(bgImg);
+      const redraw = () => renderThumbCanvasWithText(bgImg, $("ytThumbAspectSelect")?.value || aspectRatio);
+      redraw();
       if ($("ytThumbTextPos")) $("ytThumbTextPos").onchange = redraw;
       if ($("ytThumbTextColor")) $("ytThumbTextColor").onchange = redraw;
       if ($("ytThumbText")) $("ytThumbText").oninput = redraw;
@@ -3827,9 +3851,10 @@
   async function generateAiThumbnailForVideo(videoId, title) {
     const btn = $("ytGenThumbBtn");
     const orig = btn ? btn.textContent : "";
+    const ar = ($("ytThumbAspectSelect")?.value || "16:9").trim();
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "AI đang đạo diễn & vẽ ảnh bìa 16:9...";
+      btn.textContent = `AI đang đạo diễn & vẽ ảnh bìa ${ar}...`;
     }
     try {
       const res = await apiFetch("/api/my-channel/video-generate-thumbnail", {
@@ -3840,22 +3865,25 @@
           thumbnail_concept: ($("ytThumbConcept")?.value || "").trim(),
           thumbnail_text: ($("ytThumbText")?.value || "").trim(),
           image_model: ($("ytThumbModelSelect")?.value || "").trim(),
+          aspect_ratio: ar,
           api_key: getStoredApiKey(),
         }),
       });
+      const dimLabel = ar === "9:16" ? "720×1280 (Shorts)" : "1280×720 (Video dài)";
       showGeneratedThumbPreview(
         videoId,
         res.url,
-        `Nền tạo bởi ${res.model_used} • Ghép chữ Tiếng Việt sắc nét 1280×720`,
-        res.fallback_note || ""
+        `Nền tạo bởi ${res.model_used} • Ghép chữ Tiếng Việt sắc nét ${dimLabel}`,
+        res.fallback_note || "",
+        ar
       );
-      toast("Đã tạo xong ảnh bìa AI (16:9)!", "success");
+      toast(`Đã tạo xong ảnh bìa AI (${ar})!`, "success");
     } catch (err) {
       toast(err.message, "error");
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.textContent = orig || "Tạo Thumbnail AI (16:9)";
+        btn.textContent = orig || `Tạo Thumbnail AI (${ar})`;
       }
     }
   }
