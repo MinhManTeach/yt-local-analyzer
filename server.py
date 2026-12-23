@@ -1561,7 +1561,7 @@ def rollback_youtube_video_metadata(req: RollbackVideoRequest):
 def generate_ai_thumbnail_endpoint(req: GenerateThumbnailRequest):
     api_key = _resolve_api_key(req.api_key)
     try:
-        img_bytes, mime, model_used = ai_analyzer.generate_ai_thumbnail(
+        img_bytes, mime, model_used, fallback_note = ai_analyzer.generate_ai_thumbnail(
             api_key=api_key,
             title=req.title.strip() or "YouTube Video",
             concept=req.thumbnail_concept.strip(),
@@ -1581,6 +1581,7 @@ def generate_ai_thumbnail_endpoint(req: GenerateThumbnailRequest):
             "mime_type": mime,
             "size_bytes": len(img_bytes),
             "model_used": model_used,
+            "fallback_note": fallback_note,
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc

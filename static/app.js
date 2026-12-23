@@ -3559,9 +3559,25 @@
               <input id="ytThumbFileInput" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
             </label>
           </div>
-          <div id="ytThumbPreviewWrap" class="hidden space-y-2 pt-2 border-t border-[#1f2a40]">
-            <img id="ytThumbPreviewImg" src="" alt="Preview Thumbnail" class="w-full max-w-md aspect-video object-cover rounded-lg border border-[#283652]" />
+          <div id="ytThumbPreviewWrap" class="hidden space-y-2.5 pt-2 border-t border-[#1f2a40]">
+            <canvas id="ytThumbCanvas" width="1280" height="720" class="w-full max-w-lg aspect-video rounded-lg border border-[#283652] bg-[#0b101b]"></canvas>
+            <div class="flex flex-wrap items-center gap-2 text-[11px]">
+              <label class="text-slate-400">Vị trí chữ:</label>
+              <select id="ytThumbTextPos" class="px-2 py-1 rounded bg-[#0b101b] border border-[#263450] text-xs text-slate-200">
+                <option value="top">Trên giữa</option>
+                <option value="bottom">Dưới giữa</option>
+                <option value="left">Bên trái</option>
+                <option value="none">Không chèn chữ</option>
+              </select>
+              <label class="text-slate-400 ml-1">Màu chữ:</label>
+              <select id="ytThumbTextColor" class="px-2 py-1 rounded bg-[#0b101b] border border-[#263450] text-xs text-slate-200">
+                <option value="yellow">Vàng nổi bật (#FFE600)</option>
+                <option value="white">Trắng sắc nét (#FFFFFF)</option>
+                <option value="orange">Cam rực (#FF8A00)</option>
+              </select>
+            </div>
             <div id="ytThumbMetaText" class="text-[11px] text-slate-400"></div>
+            <div id="ytThumbFallbackNote" class="hidden text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded px-2.5 py-1.5"></div>
             <div class="flex flex-wrap gap-2">
               <button type="button" id="ytUploadThumbBtn" class="px-3.5 py-1.5 rounded-md bg-[#0066ff] hover:bg-[#1a75ff] text-xs font-semibold text-white transition">
                 Đặt làm Ảnh Bìa YouTube
@@ -3569,9 +3585,9 @@
               <button type="button" id="ytPreviewHomeBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs text-slate-200 transition">
                 Ướm thử Trang Chủ YT
               </button>
-              <a id="ytDownloadThumbLink" href="#" download="thumbnail.png" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs text-slate-200 transition">
-                Tải ảnh về
-              </a>
+              <button type="button" id="ytDownloadThumbBtn" class="px-3 py-1.5 rounded-md bg-[#172033] hover:bg-[#1e2942] border border-[#283652] text-xs text-slate-200 transition">
+                Tải ảnh (.jpg)
+              </button>
             </div>
           </div>
         </div>
@@ -3639,19 +3655,126 @@
     });
   }
 
-  function showGeneratedThumbPreview(videoId, imageSource, metaText) {
-    const wrap = $("ytThumbPreviewWrap");
-    const img = $("ytThumbPreviewImg");
-    const meta = $("ytThumbMetaText");
-    const dl = $("ytDownloadThumbLink");
-    if (!wrap || !img) return;
-    wrap.classList.remove("hidden");
-    img.src = imageSource;
-    if (meta) meta.textContent = metaText || "";
-    if (dl) {
-      dl.href = imageSource;
-      dl.download = `thumbnail-${videoId}.png`;
+  function renderThumbCanvasWithText(bgImg) {
+    const canvas = $("ytThumbCanvas");
+    if (!canvas || !bgImg) return;
+    const ctx = canvas.getContext("2d");
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    const scale = Math.max(W / bgImg.naturalWidth, H / bgImg.naturalHeight);
+    const dw = bgImg.naturalWidth * scale;
+    const dh = bgImg.naturalHeight * scale;
+    ctx.drawImage(bgImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+
+    const pos = $("ytThumbTextPos")?.value || "top";
+    const text = ($("ytThumbText")?.value || "").trim().toUpperCase();
+    if (!text || pos === "none") return;
+
+    if (pos === "top") {
+      const grad = ctx.createLinearGradient(0, 0, 0, H * 0.42);
+      grad.addColorStop(0, "rgba(0,0,0,0.72)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H * 0.42);
+    } else if (pos === "bottom") {
+      const grad = ctx.createLinearGradient(0, H * 0.58, 0, H);
+      grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(1, "rgba(0,0,0,0.78)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, H * 0.58, W, H * 0.42);
+    } else if (pos === "left") {
+      const grad = ctx.createLinearGradient(0, 0, W * 0.55, 0);
+      grad.addColorStop(0, "rgba(0,0,0,0.75)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W * 0.55, H);
     }
+
+    const colorMap = { yellow: "#FFE600", white: "#FFFFFF", orange: "#FF9500" };
+    const fillCol = colorMap[$("ytThumbTextColor")?.value || "yellow"] || "#FFE600";
+
+    const maxW = pos === "left" ? W * 0.48 : W * 0.88;
+    let fontSize = pos === "left" ? 96 : 112;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = pos === "left" ? "left" : "center";
+
+    const wrapLines = (sz) => {
+      ctx.font = `900 ${sz}px "Inter", "Segoe UI", Arial, sans-serif`;
+      const words = text.split(/\s+/);
+      const lines = [];
+      let cur = "";
+      for (const w of words) {
+        const test = cur ? `${cur} ${w}` : w;
+        if (ctx.measureText(test).width > maxW && cur) {
+          lines.push(cur);
+          cur = w;
+        } else {
+          cur = test;
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    };
+
+    let lines = wrapLines(fontSize);
+    while ((lines.length > 2 || lines.some((l) => ctx.measureText(l).width > maxW)) && fontSize > 52) {
+      fontSize -= 6;
+      lines = wrapLines(fontSize);
+    }
+
+    const lineH = fontSize * 1.15;
+    const x = pos === "left" ? 64 : W / 2;
+    let startY = 120;
+    if (pos === "bottom") startY = H - 120 - (lines.length - 1) * lineH;
+    else if (pos === "left") startY = H / 2 - ((lines.length - 1) * lineH) / 2;
+
+    ctx.lineJoin = "round";
+    ctx.lineWidth = Math.max(12, Math.round(fontSize * 0.16));
+    ctx.strokeStyle = "#05070d";
+    ctx.shadowColor = "rgba(0,0,0,0.85)";
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 8;
+
+    lines.forEach((line, idx) => {
+      const y = startY + idx * lineH;
+      ctx.strokeText(line, x, y);
+      ctx.fillStyle = idx === 0 ? fillCol : "#FFFFFF";
+      ctx.fillText(line, x, y);
+    });
+    ctx.shadowColor = "transparent";
+  }
+
+  function showGeneratedThumbPreview(videoId, imageSource, metaText, fallbackNote = "") {
+    const wrap = $("ytThumbPreviewWrap");
+    const canvas = $("ytThumbCanvas");
+    const meta = $("ytThumbMetaText");
+    const noteEl = $("ytThumbFallbackNote");
+    if (!wrap || !canvas) return;
+    wrap.classList.remove("hidden");
+    if (meta) meta.textContent = metaText || "";
+    if (noteEl) {
+      if (fallbackNote) {
+        noteEl.textContent = fallbackNote;
+        noteEl.classList.remove("hidden");
+      } else {
+        noteEl.classList.add("hidden");
+      }
+    }
+
+    const bgImg = new Image();
+    bgImg.crossOrigin = "anonymous";
+    bgImg.onload = () => {
+      renderThumbCanvasWithText(bgImg);
+      const redraw = () => renderThumbCanvasWithText(bgImg);
+      if ($("ytThumbTextPos")) $("ytThumbTextPos").onchange = redraw;
+      if ($("ytThumbTextColor")) $("ytThumbTextColor").onchange = redraw;
+      if ($("ytThumbText")) $("ytThumbText").oninput = redraw;
+    };
+    bgImg.src = imageSource;
+
+    const getExportDataUrl = () => canvas.toDataURL("image/jpeg", 0.92);
 
     const upBtn = $("ytUploadThumbBtn");
     if (upBtn) {
@@ -3660,9 +3783,10 @@
         upBtn.disabled = true;
         upBtn.textContent = "Đang tải lên YouTube...";
         try {
+          const finalImg = getExportDataUrl();
           const res = await apiFetch("/api/my-channel/video-upload-thumbnail", {
             method: "POST",
-            body: JSON.stringify({ video_id: videoId, image_source: imageSource }),
+            body: JSON.stringify({ video_id: videoId, image_source: finalImg }),
           });
           if ($("diagVideoThumbImg") && res.thumbnail_url) {
             $("diagVideoThumbImg").src = res.thumbnail_url;
@@ -3681,11 +3805,21 @@
     const prevBtn = $("ytPreviewHomeBtn");
     if (prevBtn) {
       prevBtn.onclick = () => {
-        state.abTest.imageA = imageSource;
+        state.abTest.imageA = getExportDataUrl();
         const t = ($("ytEditTitle")?.value || "").trim();
         if (t && $("abTitleA")) $("abTitleA").value = t;
         switchView("abtest");
         toast("Đã đưa ảnh bìa sang khung Ướm Thử Trang Chủ YouTube!", "info");
+      };
+    }
+
+    const dlBtn = $("ytDownloadThumbBtn");
+    if (dlBtn) {
+      dlBtn.onclick = () => {
+        const a = document.createElement("a");
+        a.href = getExportDataUrl();
+        a.download = `thumbnail-${videoId}.jpg`;
+        a.click();
       };
     }
   }
@@ -3695,7 +3829,7 @@
     const orig = btn ? btn.textContent : "";
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "AI đang vẽ ảnh bìa 16:9...";
+      btn.textContent = "AI đang đạo diễn & vẽ ảnh bìa 16:9...";
     }
     try {
       const res = await apiFetch("/api/my-channel/video-generate-thumbnail", {
@@ -3712,7 +3846,8 @@
       showGeneratedThumbPreview(
         videoId,
         res.url,
-        `Tạo bởi ${res.model_used} • ${Math.round((res.size_bytes || 0) / 1024)} KB`
+        `Nền tạo bởi ${res.model_used} • Ghép chữ Tiếng Việt sắc nét 1280×720`,
+        res.fallback_note || ""
       );
       toast("Đã tạo xong ảnh bìa AI (16:9)!", "success");
     } catch (err) {

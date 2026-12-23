@@ -1015,34 +1015,72 @@ Trả về DUY NHẤT JSON hợp lệ dạng object mapping `competitor_channel_
     }
 
 
+def _build_cinematic_thumbnail_prompt(
+    client: genai.Client,
+    title: str,
+    concept: str,
+    has_text_overlay: bool,
+) -> str:
+    """Chuyển mô tả tiếng Việt thành prompt art-direction tiếng Anh chuẩn studio YouTube (không chứa chữ để tránh lỗi dấu tiếng Việt)."""
+    director_prompt = f"""
+You are an elite YouTube thumbnail art director (Astrum, Veritasium, Kurzgesagt, Johnny Harris, MrBeast level).
+Convert this Vietnamese video idea into ONE vivid, concrete English image-generation prompt for a 16:9 YouTube thumbnail background.
+
+Video title: {title}
+Concept: {concept or title}
+
+Rules:
+- Describe a SINGLE unmistakable, jaw-dropping visual scene with real physical subjects (e.g., photorealistic planet Mars vs lush blue Earth, dramatic explorer, glowing cosmic phenomenon, hyper-detailed 8K cinematic photography or high-end 3D render).
+- Strong foreground/background separation, dramatic rim lighting, vibrant complementary color palette (e.g., deep teal & fiery orange), shallow depth of field.
+- {'Leave clean darker negative space in the upper third for typography to be added later.' if has_text_overlay else 'Fill the frame dynamically with a clear focal point.'}
+- STRICTLY FORBIDDEN: NO text, NO letters, NO words, NO numbers, NO floating neon question marks, NO arrows, NO watermarks, NO UI icons.
+- Output ONLY the final English image prompt (2-4 sentences, no quotes, no preamble).
+"""
+    try:
+        resp = _generate_with_fallback(
+            client=client,
+            model_name="gemini-2.5-flash",
+            contents=director_prompt,
+        )
+        refined = (resp.text or "").strip().strip('"').strip()
+        if len(refined) > 30:
+            return (
+                f"{refined} "
+                "Ultra-detailed 8K cinematic YouTube thumbnail artwork, 16:9 widescreen, dramatic volumetric lighting, "
+                "high contrast, sharp focal subject. Strictly NO text, NO letters, NO words, NO numbers, NO question marks, NO watermarks."
+            )
+    except Exception:
+        pass
+
+    return (
+        f"Photorealistic 8K cinematic 16:9 YouTube thumbnail artwork illustrating: {concept or title}. "
+        f"Context: {title}. Dramatic volumetric rim lighting, vibrant high-contrast teal and orange color grading, "
+        f"unmistakable focal subject, clean darker negative space at the top for title placement. "
+        f"Strictly NO text, NO letters, NO words, NO numbers, NO question marks, NO watermarks."
+    )
+
+
 def generate_ai_thumbnail(
     api_key: str,
     title: str,
     concept: str,
     thumbnail_text: str = "",
     preferred_model: str = "",
-) -> Tuple[bytes, str, str]:
+) -> Tuple[bytes, str, str, str]:
     """
-    Sinh ảnh bìa YouTube tỷ lệ 16:9 bằng Gemini Image Generation / Imagen.
-    Trả về (image_bytes, mime_type, model_used).
+    Sinh ảnh bìa YouTube tỷ lệ 16:9 chuẩn studio (không vẽ chữ lên ảnh để tránh lỗi dấu tiếng Việt;
+    chữ sẽ được ghép bằng font sắc nét ở frontend).
+    Trả về (image_bytes, mime_type, model_used, fallback_note).
     """
     client = genai.Client(api_key=api_key)
-
-    text_instruction = (
-        f'Include bold, ultra-legible, high-contrast display text "{thumbnail_text.strip()}" positioned cleanly with a dark stroke/shadow so it pops on small mobile screens.'
-        if thumbnail_text.strip()
-        else "Do NOT include any text or letters in the image; focus purely on dramatic visual storytelling."
-    )
-    prompt = (
-        f"Create a professional, click-worthy 16:9 YouTube video thumbnail.\n"
-        f"Video title context: {title}\n"
-        f"Visual concept: {concept or title}\n"
-        f"{text_instruction}\n"
-        f"Style: vibrant cinematic lighting, strong foreground/background separation, rule-of-thirds focal subject, "
-        f"crisp details, high contrast, no watermarks, no YouTube play button or UI elements."
+    prompt = _build_cinematic_thumbnail_prompt(
+        client=client,
+        title=title,
+        concept=concept,
+        has_text_overlay=bool(thumbnail_text.strip()),
     )
 
-    # 1) Ưu tiên nhóm model mới nhất & chất lượng cao nhất (Nano Banana Pro / Nano Banana 2)
+    # 1) Ưu tiên nhóm model mới nhất & chất lượng cao nhất
     gemini_img_models = []
     if preferred_model and "imagen" not in preferred_model.lower():
         gemini_img_models.append(preferred_model)
@@ -1075,11 +1113,11 @@ def generate_ai_thumbnail(
         return raw_bytes, mime_type
 
     last_err = None
-    # Nếu người dùng chọn đích danh Imagen, chạy Imagen trước
+    preferred_err = ""
     run_imagen_first = bool(preferred_model and "imagen" in preferred_model.lower())
 
     def _try_gemini_models():
-        nonlocal last_err
+        nonlocal last_err, preferred_err
         for mdl in gemini_img_models:
             try:
                 cfg_kwargs = {"response_modalities": ["IMAGE"]}
@@ -1100,13 +1138,20 @@ def generate_ai_thumbnail(
                                 raw = base64.b64decode(raw)
                             mime = getattr(inline, "mime_type", None) or "image/png"
                             raw, mime = _fit_youtube_limit(raw, mime)
-                            return raw, mime, mdl
+                            note = (
+                                f"Model {preferred_model} không khả dụng trên API Key này ({preferred_err}), đã tự chuyển sang {mdl}."
+                                if preferred_model and mdl != preferred_model and preferred_err
+                                else ""
+                            )
+                            return raw, mime, mdl, note
             except Exception as exc:
                 last_err = exc
+                if preferred_model and mdl == preferred_model and not preferred_err:
+                    preferred_err = str(exc)[:120]
         return None
 
     def _try_imagen_models():
-        nonlocal last_err
+        nonlocal last_err, preferred_err
         imagen_models = []
         if preferred_model and "imagen" in preferred_model.lower():
             imagen_models.append(preferred_model)
@@ -1130,9 +1175,16 @@ def generate_ai_thumbnail(
                     img_bytes = getattr(img_obj, "image_bytes", None)
                     if img_bytes:
                         img_bytes, mime = _fit_youtube_limit(img_bytes, "image/jpeg")
-                        return img_bytes, mime, mdl
+                        note = (
+                            f"Model {preferred_model} không khả dụng trên API Key này ({preferred_err}), đã tự chuyển sang {mdl}."
+                            if preferred_model and mdl != preferred_model and preferred_err
+                            else ""
+                        )
+                        return img_bytes, mime, mdl, note
             except Exception as exc:
                 last_err = exc
+                if preferred_model and mdl == preferred_model and not preferred_err:
+                    preferred_err = str(exc)[:120]
         return None
 
     for runner in ((_try_imagen_models, _try_gemini_models) if run_imagen_first else (_try_gemini_models, _try_imagen_models)):
