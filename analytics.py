@@ -1423,3 +1423,60 @@ def build_my_channel_comparison(
         "my_recent_videos": my_recent,
         "comp_top_winners": comp_top,
     }
+
+
+def _detect_script_lang(text: str) -> str:
+    s = (text or "").lower()
+    if re.search(r"[\u3040-\u30ff\u4e00-\u9faf]", s):
+        return "ja"
+    if re.search(r"[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]", s):
+        return "vi"
+    return "en"
+
+
+def _tokenize_topic(text: str) -> set[str]:
+    words = re.findall(r"[a-zA-Z0-9\u00C0-\u024F\u1E00-\u1EFF]{2,}", (text or "").lower())
+    stop = {"the", "and", "for", "with", "that", "this", "from", "you", "your", "are", "how", "why", "what",
+            "của", "và", "cho", "với", "này", "khi", "những", "các", "một", "trong", "tại", "sao", "như", "thế", "nào",
+            "shorts", "video", "youtube"}
+    return {w for w in words if w not in stop}
+
+
+def match_competitors_to_my_channels(
+    my_channels_profiles: List[Dict],
+    competitors_profiles: List[Dict],
+) -> Dict[str, str]:
+    """
+    Tự động gán mỗi kênh đối thủ về đúng kênh của người dùng có chủ đề & ngôn ngữ khớp nhất.
+    my_channels_profiles: [{"channel_id", "title", "text"}]
+    competitors_profiles: [{"channel_id", "channel_name", "text"}]
+    """
+    if not my_channels_profiles or not competitors_profiles:
+        return {}
+
+    my_feats = []
+    for mc in my_channels_profiles:
+        txt = f"{mc.get('title', '')} {mc.get('text', '')}"
+        my_feats.append({
+            "channel_id": mc["channel_id"],
+            "lang": _detect_script_lang(txt),
+            "tokens": _tokenize_topic(txt),
+        })
+
+    mapping: Dict[str, str] = {}
+    for comp in competitors_profiles:
+        c_txt = f"{comp.get('channel_name', '')} {comp.get('text', '')}"
+        c_lang = _detect_script_lang(c_txt)
+        c_tokens = _tokenize_topic(c_txt)
+
+        best_cid = my_feats[0]["channel_id"]
+        best_score = -1.0
+        for mf in my_feats:
+            overlap = len(c_tokens & mf["tokens"])
+            lang_bonus = 6.0 if c_lang == mf["lang"] else 0.0
+            score = overlap + lang_bonus
+            if score > best_score:
+                best_score = score
+                best_cid = mf["channel_id"]
+        mapping[comp["channel_id"]] = best_cid
+    return mapping

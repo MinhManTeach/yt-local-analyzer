@@ -119,6 +119,11 @@
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
+        <select id="globalNicheSelect" title="Lọc kênh đối thủ theo chủ đề kênh của bạn"
+          class="hidden sm:block px-2.5 py-1.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-blue-300 max-w-[180px] truncate">
+          <option value="ALL">Ngách: Tất cả</option>
+        </select>
+
         <button id="headerGoogleBtn" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
           <i data-lucide="user-circle" class="w-3.5 h-3.5 text-amber-400"></i>
           <span id="headerGoogleLabel" class="hidden sm:inline">Đăng nhập Google</span>
@@ -1280,7 +1285,13 @@
       <section id="view-channels" class="hidden space-y-5">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div class="panel p-5 lg:col-span-7 space-y-4">
-            <h2 class="text-base font-semibold text-slate-100">Danh Sách Kênh Đối Thủ Đang Theo Dõi</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-base font-semibold text-slate-100">Danh Sách Kênh Đối Thủ Đang Theo Dõi</h2>
+              <button id="autoGroupCompetitorsBtn" type="button" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-blue-500/35 text-xs font-semibold text-blue-300 flex items-center gap-1.5 transition">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span>Tự phân nhóm đối thủ theo chủ đề</span>
+              </button>
+            </div>
             <form id="addChannelForm" class="flex flex-col sm:flex-row gap-2.5">
               <input id="channelUrlInput" aria-label="Tên kênh hoặc đường dẫn kênh đối thủ" type="text" required placeholder="Nhập @tên_kênh hoặc dán đường dẫn kênh (VD: @Kurzgesagt, @AstrumSpace)"
                 class="flex-1 px-3.5 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-400" />

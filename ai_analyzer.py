@@ -967,3 +967,48 @@ Trả về DUY NHẤT JSON hợp lệ (tiếng Việt) theo mẫu:
     parsed["options"] = options[:3]
     parsed["has_image_analysis"] = has_image
     return parsed
+
+
+def auto_group_competitors_with_ai(
+    api_key: str,
+    my_channels_profiles: List[Dict],
+    competitors_profiles: List[Dict],
+    model_name: str = "gemini-3.8-flash",
+) -> Dict[str, str]:
+    """Dùng Gemini phân nhóm từng kênh đối thủ về đúng kênh của người dùng theo chủ đề."""
+    if not my_channels_profiles or not competitors_profiles:
+        return {}
+    client = genai.Client(api_key=api_key)
+    my_txt = "\n".join(
+        f"- id=\"{m['channel_id']}\" | tên=\"{m['title']}\" | chủ_đề=\"{(m.get('text') or '')[:260]}\""
+        for m in my_channels_profiles
+    )
+    comp_txt = "\n".join(
+        f"- id=\"{c['channel_id']}\" | tên=\"{c['channel_name']}\" | video_mẫu=\"{(c.get('text') or '')[:220]}\""
+        for c in competitors_profiles
+    )
+    prompt = f"""
+Bạn hãy phân loại từng Kênh Đối Thủ vào đúng 1 Kênh Của Tôi có chủ đề gần nhất (ví dụ: kinh doanh/CEO/tài chính vào kênh kinh doanh; vũ trụ/khoa học vào kênh vũ trụ; thần thoại/quái vật/bí ẩn vào kênh thần thoại; lịch sử/Nhật Bản vào kênh Nhật Bản).
+
+DANH SÁCH KÊNH CỦA TÔI:
+{my_txt}
+
+DANH SÁCH KÊNH ĐỐI THỦ CẦN PHÂN NHÓM:
+{comp_txt}
+
+Trả về DUY NHẤT JSON hợp lệ dạng object mapping `competitor_channel_id -> my_channel_id`:
+{{"UC_comp_1": "UC_my_1", ...}}
+"""
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    parsed = json.loads(response.text)
+    valid_my_ids = {m["channel_id"] for m in my_channels_profiles}
+    return {
+        str(k): str(v)
+        for k, v in (parsed.items() if isinstance(parsed, dict) else [])
+        if str(v) in valid_my_ids
+    }

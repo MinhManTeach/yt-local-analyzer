@@ -36,6 +36,7 @@
     },
     googleAuth: null,
     activeMyChannelId: "",
+    activeNicheId: localStorage.getItem("vidiq_active_niche_id") || "",
     myAiPlanMd: "",
   };
 
@@ -224,6 +225,7 @@
       min_outlier: minOutlier,
       sort_by: sortBy,
       search,
+      owner_my_channel_id: state.activeNicheId || "ALL",
     });
 
     try {
@@ -1617,7 +1619,7 @@
   async function loadChannelAudit() {
     const cid = $("auditChannelSelect")?.value || "ALL";
     try {
-      const r = await apiFetch(`/api/audit?channel_id=${encodeURIComponent(cid)}`);
+      const r = await apiFetch(`/api/audit?channel_id=${encodeURIComponent(cid)}&owner_my_channel_id=${encodeURIComponent(state.activeNicheId || "ALL")}`);
       if (!r.has_data) {
         $("auditEmptyNotice").classList.remove("hidden");
         $("auditMainContent").classList.add("hidden");
@@ -1941,24 +1943,51 @@
   function renderTrackedChannelsPanel() {
     const box = $("trackedChannelsList");
     if (!state.channels.length) {
-      box.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Chưa theo dõi kênh nào. Nhập @tên_kênh ở ô phía trên để bắt đầu.</div>`;
+      box.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Chưa có kênh đối thủ nào thuộc ngách này. Hãy thêm kênh mới hoặc chọn "Ngách: Tất cả" ở góc trên để phân nhóm lại.</div>`;
       return;
     }
 
-    box.innerHTML = state.channels.map((ch) => `
-      <div class="px-4 py-3 bg-[var(--bg-sidebar)] flex items-center justify-between gap-3">
-        <div class="min-w-0">
+    const myChannels = state.googleAuth?.channels || [];
+    box.innerHTML = state.channels.map((ch) => {
+      const ownerSel = myChannels.length
+        ? `<select data-owner-for="${esc(ch.channel_id)}" class="comp-owner-select px-2 py-1 rounded bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-200 max-w-[160px]">
+            <option value="">Chưa phân nhóm</option>
+            ${myChannels.map((mc) => `<option value="${esc(mc.channel_id)}" ${ch.owner_my_channel_id === mc.channel_id ? "selected" : ""}>${esc(mc.title)}</option>`).join("")}
+          </select>`
+        : "";
+      return `
+      <div class="px-4 py-3 bg-[var(--bg-sidebar)] flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0 flex-1">
           <a href="${esc(ch.channel_url)}" target="_blank" rel="noopener" class="text-sm font-semibold text-slate-100 hover:text-blue-400 truncate block">
             ${esc(ch.channel_name)}
           </a>
           <div class="text-xs text-slate-400 truncate">${esc(ch.channel_url)}</div>
         </div>
-        <button type="button" data-del-channel="${esc(ch.channel_id)}" data-del-name="${esc(ch.channel_name)}"
-          class="px-2.5 py-1 rounded bg-rose-500/10 hover:bg-rose-600 text-xs font-medium text-rose-400 hover:text-white border border-rose-500/25 transition shrink-0">
-          Xóa kênh
-        </button>
-      </div>
-    `).join("");
+        <div class="flex items-center gap-2 shrink-0">
+          ${ownerSel}
+          <button type="button" data-del-channel="${esc(ch.channel_id)}" data-del-name="${esc(ch.channel_name)}"
+            class="px-2.5 py-1 rounded bg-rose-500/10 hover:bg-rose-600 text-xs font-medium text-rose-400 hover:text-white border border-rose-500/25 transition shrink-0">
+            Xóa kênh
+          </button>
+        </div>
+      </div>`;
+    }).join("");
+
+    box.querySelectorAll(".comp-owner-select").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        const cid = sel.dataset.ownerFor;
+        try {
+          await apiFetch(`/api/channels/${encodeURIComponent(cid)}/owner`, {
+            method: "PATCH",
+            body: JSON.stringify({ owner_my_channel_id: sel.value }),
+          });
+          toast("Đã cập nhật nhóm chủ đề cho kênh đối thủ.", "success");
+          await loadOverview();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      });
+    });
   }
 
   function renderSchedulerStatus() {
@@ -2074,9 +2103,17 @@
   // ─── Thao tác Kênh & Hộp thoại ───────────────────────────────────────────────
   async function addCompetitorChannel(channelInput, maxVideos = 40) {
     toast(`Đang quét dữ liệu kênh ${channelInput}...`, "info");
+    const ownerId =
+      state.activeNicheId && state.activeNicheId !== "ALL"
+        ? state.activeNicheId
+        : state.activeMyChannelId || "";
     const res = await apiFetch("/api/channels", {
       method: "POST",
-      body: JSON.stringify({ channel_input: channelInput, max_videos: Number(maxVideos) }),
+      body: JSON.stringify({
+        channel_input: channelInput,
+        max_videos: Number(maxVideos),
+        owner_my_channel_id: ownerId,
+      }),
     });
     toast(`Đã lưu ${res.videos_saved} video từ kênh ${res.channel.channel_name}!`, "success");
     await loadOverview();
@@ -2632,12 +2669,29 @@
     try {
       const data = await apiFetch("/api/auth/google/status");
       state.googleAuth = data;
+      renderGlobalNicheSelect();
       renderGoogleAuthHeader();
       renderMyChannelAuthSection();
       return data;
     } catch (err) {
       return null;
     }
+  }
+
+  function renderGlobalNicheSelect() {
+    const sel = $("globalNicheSelect");
+    if (!sel) return;
+    const channels = state.googleAuth?.channels || [];
+    if (!state.activeNicheId) {
+      state.activeNicheId = state.googleAuth?.selected_channel_id || "ALL";
+    }
+    if (state.activeNicheId !== "ALL" && !channels.some((c) => c.channel_id === state.activeNicheId)) {
+      state.activeNicheId = channels[0]?.channel_id || "ALL";
+    }
+    sel.innerHTML =
+      `<option value="ALL">Ngách: Tất cả (${channels.length})</option>` +
+      channels.map((c) => `<option value="${esc(c.channel_id)}">Ngách: ${esc(c.title)}</option>`).join("");
+    sel.value = state.activeNicheId || "ALL";
   }
 
   function renderGoogleAuthHeader() {
@@ -3684,6 +3738,37 @@
   }
 
   function bindMyChannelEvents() {
+    $("globalNicheSelect")?.addEventListener("change", async (e) => {
+      state.activeNicheId = e.target.value || "ALL";
+      localStorage.setItem("vidiq_active_niche_id", state.activeNicheId);
+      await loadOverview();
+    });
+
+    $("autoGroupCompetitorsBtn")?.addEventListener("click", async () => {
+      const btn = $("autoGroupCompetitorsBtn");
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="animate-pulse">Đang phân nhóm...</span>`;
+      try {
+        const res = await apiFetch("/api/channels/auto-group", {
+          method: "POST",
+          body: JSON.stringify({
+            reclassify_all: true,
+            api_key: getStoredApiKey(),
+            model_name: getStoredModel(),
+          }),
+        });
+        toast(`Đã tự phân nhóm ${res.updated} kênh đối thủ (${res.method === "ai" ? "theo AI" : "theo từ khóa"})!`, "success");
+        await Promise.all([loadOverview(), loadMyChannelComparison()]);
+      } catch (err) {
+        toast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+        refreshIcons();
+      }
+    });
+
     $("headerGoogleBtn")?.addEventListener("click", () => switchView("my-channel"));
 
     $("toggleGoogleOauthCfgBtn")?.addEventListener("click", () => {
@@ -3768,8 +3853,11 @@
       const canLiveSync = Boolean(picked?.has_live_token);
 
       if (!canLiveSync) {
+        state.activeNicheId = cid;
+        localStorage.setItem("vidiq_active_niche_id", cid);
+        renderGlobalNicheSelect();
         renderMyChannelAuthSection();
-        await loadMyChannelComparison();
+        await Promise.all([loadMyChannelComparison(), loadOverview()]);
         toast(`Đang xem dữ liệu đã lưu của kênh ${picked?.title || cid}.`, "info");
         return;
       }
@@ -3780,8 +3868,10 @@
           method: "POST",
           body: JSON.stringify({ channel_id: cid, max_videos: 50 }),
         });
+        state.activeNicheId = cid;
+        localStorage.setItem("vidiq_active_niche_id", cid);
         toast(`Đã chọn kênh và đồng bộ ${res.videos_synced} video!`, "success");
-        await loadMyChannelView();
+        await Promise.all([loadMyChannelView(), loadOverview()]);
       } catch (err) {
         toast(err.message, "error");
       }
@@ -3870,7 +3960,11 @@
           try {
             const added = await apiFetch("/api/channels", {
               method: "POST",
-              body: JSON.stringify({ channel_input: url, max_videos: 40 }),
+              body: JSON.stringify({
+                channel_input: url,
+                max_videos: 40,
+                owner_my_channel_id: state.activeMyChannelId || (state.activeNicheId !== "ALL" ? state.activeNicheId : ""),
+              }),
             });
             addBtn.textContent = `Đã thêm (${added.videos_saved} video)`;
             toast(`Đã thêm đối thủ ${added.channel?.channel_name} (${added.videos_saved} video)!`, "success");

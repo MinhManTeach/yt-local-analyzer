@@ -238,21 +238,38 @@ def init_db():
 
     cur.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_video ON view_snapshots(video_id, scraped_at)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_trend_points_kw ON keyword_trend_points(keyword_norm, scanned_at)")
+
+    cur.execute("PRAGMA table_info(channels)")
+    ch_cols = {r["name"] for r in cur.fetchall()}
+    if "owner_my_channel_id" not in ch_cols:
+        cur.execute("ALTER TABLE channels ADD COLUMN owner_my_channel_id TEXT")
+
     conn.commit()
     conn.close()
 
 
-def upsert_channel(channel_id: str, channel_name: str, channel_url: str):
+def upsert_channel(
+    channel_id: str,
+    channel_name: str,
+    channel_url: str,
+    owner_my_channel_id: str = "",
+):
     conn = get_connection()
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
+    owner_val = (owner_my_channel_id or "").strip()
     cur.execute("""
-        INSERT INTO channels (channel_id, channel_name, channel_url, added_at)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO channels (channel_id, channel_name, channel_url, owner_my_channel_id, added_at)
+        VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(channel_id) DO UPDATE SET
             channel_name = excluded.channel_name,
-            channel_url = excluded.channel_url
-    """, (channel_id, channel_name, channel_url, now))
+            channel_url = excluded.channel_url,
+            owner_my_channel_id = CASE
+                WHEN excluded.owner_my_channel_id IS NOT NULL AND excluded.owner_my_channel_id != ''
+                THEN excluded.owner_my_channel_id
+                ELSE channels.owner_my_channel_id
+            END
+    """, (channel_id, channel_name, channel_url, owner_val or None, now))
     conn.commit()
     conn.close()
 
@@ -290,13 +307,46 @@ def save_scraped_videos(channel_id: str, videos_data: List[Dict]):
     conn.close()
 
 
-def get_all_channels() -> List[Dict]:
+def get_all_channels(owner_my_channel_id: Optional[str] = None) -> List[Dict]:
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT * FROM channels ORDER BY added_at DESC")
+    owner = (owner_my_channel_id or "").strip()
+    if owner and owner != "ALL":
+        cur.execute(
+            "SELECT * FROM channels WHERE owner_my_channel_id = ? ORDER BY added_at DESC",
+            (owner,),
+        )
+    else:
+        cur.execute("SELECT * FROM channels ORDER BY added_at DESC")
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
     return rows
+
+
+def update_channel_owner(channel_id: str, owner_my_channel_id: str):
+    conn = get_connection()
+    cur = conn.cursor()
+    owner = (owner_my_channel_id or "").strip() or None
+    cur.execute(
+        "UPDATE channels SET owner_my_channel_id = ? WHERE channel_id = ?",
+        (owner, channel_id),
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_competitor_sample_titles(limit_per_channel: int = 12) -> Dict[str, List[str]]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT channel_id, title FROM videos ORDER BY rowid DESC")
+    out: Dict[str, List[str]] = {}
+    for r in cur.fetchall():
+        cid = r["channel_id"]
+        lst = out.setdefault(cid, [])
+        if len(lst) < limit_per_channel:
+            lst.append(r["title"])
+    conn.close()
+    return out
 
 
 # ─── App Settings, Google OAuth & My Channel Helpers ─────────────────────────
@@ -649,12 +699,15 @@ def delete_channel(channel_id: str):
     conn.close()
 
 
-def get_videos_with_snapshots(channel_id: Optional[str] = None) -> List[Dict]:
+def get_videos_with_snapshots(
+    channel_id: Optional[str] = None,
+    owner_my_channel_id: Optional[str] = None,
+) -> List[Dict]:
     conn = get_connection()
     cur = conn.cursor()
 
     query = """
-        SELECT v.*, c.channel_name,
+        SELECT v.*, c.channel_name, c.owner_my_channel_id,
                CASE WHEN a.analysis_md IS NOT NULL OR a.thumbnail_md IS NOT NULL THEN 1 ELSE 0 END AS has_ai_cache
         FROM videos v
         JOIN channels c ON v.channel_id = c.channel_id
@@ -664,6 +717,9 @@ def get_videos_with_snapshots(channel_id: Optional[str] = None) -> List[Dict]:
     if channel_id and channel_id != "ALL":
         query += " WHERE v.channel_id = ?"
         params.append(channel_id)
+    elif owner_my_channel_id and owner_my_channel_id != "ALL":
+        query += " WHERE c.owner_my_channel_id = ?"
+        params.append(owner_my_channel_id)
 
     cur.execute(query, params)
     videos = [dict(r) for r in cur.fetchall()]

@@ -60,6 +60,17 @@ class DiscoverModelsRequest(BaseModel):
 class AddChannelRequest(BaseModel):
     channel_input: str
     max_videos: int = 40
+    owner_my_channel_id: str = ""
+
+
+class UpdateChannelOwnerRequest(BaseModel):
+    owner_my_channel_id: str = ""
+
+
+class AutoGroupChannelsRequest(BaseModel):
+    reclassify_all: bool = False
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
 
 
 class DiscoverChannelsRequest(BaseModel):
@@ -258,9 +269,10 @@ def get_overview(
     min_outlier: float = Query(0.0, ge=0.0),
     sort_by: str = Query("outlier"),  # "outlier" | "vph" | "views"
     search: str = Query(""),
+    owner_my_channel_id: str = Query("ALL"),
 ):
-    channels = db.get_all_channels()
-    raw_videos = db.get_videos_with_snapshots(channel_id)
+    channels = db.get_all_channels(owner_my_channel_id=owner_my_channel_id)
+    raw_videos = db.get_videos_with_snapshots(channel_id, owner_my_channel_id=owner_my_channel_id)
     df = analytics.build_analytics_dataframe(raw_videos)
 
     if df.empty:
@@ -334,7 +346,13 @@ def add_channel(req: AddChannelRequest):
     try:
         max_v = max(10, min(100, int(req.max_videos)))
         c_info, vids = scraper.fetch_channel_videos(req.channel_input.strip(), max_videos=max_v)
-        db.upsert_channel(c_info["channel_id"], c_info["channel_name"], c_info["channel_url"])
+        owner_id = (req.owner_my_channel_id or "").strip() or (db.get_app_setting("selected_my_channel_id") or "")
+        db.upsert_channel(
+            c_info["channel_id"],
+            c_info["channel_name"],
+            c_info["channel_url"],
+            owner_my_channel_id=owner_id,
+        )
         db.save_scraped_videos(c_info["channel_id"], vids)
         return {
             "ok": True,
@@ -364,6 +382,71 @@ def discover_channels_by_niche(req: DiscoverChannelsRequest):
         return {"ok": True, "niche": niche, "channels": items}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi khi tìm kênh theo ngách: {exc}") from exc
+
+
+@app.patch("/api/channels/{channel_id}/owner")
+def set_competitor_owner(channel_id: str, req: UpdateChannelOwnerRequest):
+    db.update_channel_owner(channel_id, req.owner_my_channel_id)
+    return {"ok": True}
+
+
+@app.post("/api/channels/auto-group")
+def auto_group_competitors_by_topic(req: AutoGroupChannelsRequest):
+    my_chs = db.get_my_channels()
+    all_comps = db.get_all_channels()
+    if not my_chs or not all_comps:
+        return {"ok": True, "updated": 0, "method": "none"}
+
+    targets = (
+        all_comps
+        if req.reclassify_all
+        else [c for c in all_comps if not (c.get("owner_my_channel_id") or "").strip()]
+    )
+    if not targets:
+        return {"ok": True, "updated": 0, "method": "none"}
+
+    my_profiles = []
+    for mc in my_chs:
+        _, raw = db.get_my_channel_videos_for_analytics(mc["channel_id"])
+        txt = (mc.get("description") or "") + " " + " ".join(v.get("title", "") for v in raw[:15])
+        my_profiles.append({"channel_id": mc["channel_id"], "title": mc["title"], "text": txt})
+
+    comp_titles = db.get_competitor_sample_titles()
+    comp_profiles = [
+        {
+            "channel_id": c["channel_id"],
+            "channel_name": c["channel_name"],
+            "text": " ".join(comp_titles.get(c["channel_id"], [])),
+        }
+        for c in targets
+    ]
+
+    api_key = (req.api_key or "").strip() or os.environ.get("GEMINI_API_KEY", "").strip()
+    method = "keyword"
+    mapping: dict[str, str] = {}
+    if api_key:
+        try:
+            mapping = ai_analyzer.auto_group_competitors_with_ai(
+                api_key=api_key,
+                my_channels_profiles=my_profiles,
+                competitors_profiles=comp_profiles,
+                model_name=req.model_name,
+            )
+            if mapping:
+                method = "ai"
+        except Exception:
+            mapping = {}
+
+    if not mapping:
+        mapping = analytics.match_competitors_to_my_channels(my_profiles, comp_profiles)
+        method = "keyword"
+
+    updated = 0
+    for comp_id, my_id in mapping.items():
+        if my_id:
+            db.update_channel_owner(comp_id, my_id)
+            updated += 1
+    return {"ok": True, "updated": updated, "method": method}
 
 
 @app.delete("/api/channels/{channel_id}")
@@ -792,8 +875,11 @@ def evaluate_thumbnail_ab_battle(req: ThumbnailABTestRequest):
 # ─── Channel Audit API (Kiểm Toán Kênh Đối Thủ) ──────────────────────────────
 
 @app.get("/api/audit")
-def get_channel_audit(channel_id: str = Query("ALL")):
-    raw_videos = db.get_videos_with_snapshots(channel_id)
+def get_channel_audit(
+    channel_id: str = Query("ALL"),
+    owner_my_channel_id: str = Query("ALL"),
+):
+    raw_videos = db.get_videos_with_snapshots(channel_id, owner_my_channel_id=owner_my_channel_id)
     df = analytics.build_analytics_dataframe(raw_videos)
     report = analytics.build_channel_audit_report(df)
     return report
@@ -1091,7 +1177,10 @@ def _build_comparison_for_selected(competitor_channel_id: str = "ALL", my_channe
     my_analytics_rows, my_raw_rows = db.get_my_channel_videos_for_analytics(my_cid)
     my_df = analytics.build_analytics_dataframe(my_analytics_rows)
 
-    comp_raw = db.get_videos_with_snapshots(competitor_channel_id)
+    comp_raw = db.get_videos_with_snapshots(
+        competitor_channel_id,
+        owner_my_channel_id=my_channel["channel_id"] if competitor_channel_id == "ALL" else "ALL",
+    )
     comp_df = analytics.build_analytics_dataframe(comp_raw)
 
     comparison = analytics.build_my_channel_comparison(
@@ -1107,13 +1196,22 @@ def _build_comparison_for_selected(competitor_channel_id: str = "ALL", my_channe
 def compare_my_channel_with_competitors(
     competitor_channel_id: str = Query("ALL"),
     my_channel_id: Optional[str] = Query(None),
+    show_all_competitors: bool = Query(False),
 ):
-    my_channel, comparison = _build_comparison_for_selected(competitor_channel_id, my_channel_id=my_channel_id)
+    my_channel, comparison = _build_comparison_for_selected(
+        competitor_channel_id,
+        my_channel_id=my_channel_id,
+    )
     cached_ai = db.get_cached_channel_optimization(my_channel["channel_id"], competitor_channel_id)
+    scoped_comps = (
+        db.get_all_channels()
+        if show_all_competitors
+        else db.get_all_channels(owner_my_channel_id=my_channel["channel_id"])
+    )
     return {
         "comparison": comparison,
         "ai_plan": cached_ai,
-        "competitor_channels": db.get_all_channels(),
+        "competitor_channels": scoped_comps,
     }
 
 
