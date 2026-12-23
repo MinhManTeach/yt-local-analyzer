@@ -2249,7 +2249,6 @@
     // Hộp thoại cài đặt AI
     $("openAiConfigBtn").addEventListener("click", openAiModal);
     $("closeAiModalBtn").addEventListener("click", closeAiModal);
-    $("loadModelsBtn").addEventListener("click", () => loadAllModels(false));
     $("cancelAiModalBtn").addEventListener("click", closeAiModal);
     $("discoverModelsBtn").addEventListener("click", discoverGoogleModelsFromKey);
     $("modalModelSelect").addEventListener("change", () => {
