@@ -1178,9 +1178,12 @@ def _build_comparison_for_selected(competitor_channel_id: str = "ALL", my_channe
     my_analytics_rows, my_raw_rows = db.get_my_channel_videos_for_analytics(my_cid)
     my_df = analytics.build_analytics_dataframe(my_analytics_rows)
 
+    scoped_comps = db.get_all_channels(owner_my_channel_id=my_channel["channel_id"])
+    effective_owner = my_channel["channel_id"] if (competitor_channel_id == "ALL" and scoped_comps) else "ALL"
+
     comp_raw = db.get_videos_with_snapshots(
         competitor_channel_id,
-        owner_my_channel_id=my_channel["channel_id"] if competitor_channel_id == "ALL" else "ALL",
+        owner_my_channel_id=effective_owner,
     )
     comp_df = analytics.build_analytics_dataframe(comp_raw)
 
@@ -1209,6 +1212,8 @@ def compare_my_channel_with_competitors(
         if show_all_competitors
         else db.get_all_channels(owner_my_channel_id=my_channel["channel_id"])
     )
+    if not scoped_comps:
+        scoped_comps = db.get_all_channels()
     return {
         "comparison": comparison,
         "ai_plan": cached_ai,

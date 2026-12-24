@@ -4486,9 +4486,14 @@
           (ch) => `
         <div class="p-3 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] flex flex-col justify-between gap-2">
           <div class="flex items-start gap-2.5">
-            <img src="${esc(ch.sample_thumbnail || "")}" alt="" referrerpolicy="no-referrer" class="w-16 h-10 rounded object-cover shrink-0 bg-[var(--bg-elevated)]" />
+            <a href="${esc(ch.channel_url)}" target="_blank" rel="noopener" title="Bấm để mở trang YouTube của kênh ${esc(ch.channel_name)}"
+              class="relative w-20 h-12 rounded overflow-hidden shrink-0 bg-[var(--bg-elevated)] border border-transparent hover:border-blue-400 transition group block">
+              <img src="${esc(ch.sample_thumbnail || "")}" alt="${esc(ch.channel_name)}" referrerpolicy="no-referrer" class="w-full h-full object-cover group-hover:scale-105 transition duration-200" />
+              <span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/75 text-[9px] text-white opacity-90 group-hover:bg-blue-600">↗</span>
+            </a>
             <div class="min-w-0 flex-1">
-              <div class="text-xs font-semibold text-slate-100 truncate">${esc(ch.channel_name)}</div>
+              <a href="${esc(ch.channel_url)}" target="_blank" rel="noopener" title="Mở trang YouTube ${esc(ch.channel_name)}"
+                class="text-xs font-semibold text-slate-100 hover:text-blue-400 truncate block transition">${esc(ch.channel_name)}</a>
               <div class="text-xs text-slate-400 truncate">${esc(ch.sample_title)}</div>
               <div class="text-xs text-emerald-400 font-mono mt-0.5">${ch.hits_in_search} video top • Max ${fmtCompact(ch.top_video_views)} views</div>
             </div>
