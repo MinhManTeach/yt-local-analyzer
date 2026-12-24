@@ -17,14 +17,24 @@ STOPWORDS = {
 }
 
 
-def build_analytics_dataframe(videos: List[Dict]) -> pd.DataFrame:
+def build_analytics_dataframe(videos: List[Dict], format_type: str = "ALL") -> pd.DataFrame:
     if not videos:
         return pd.DataFrame()
 
+    fmt = (format_type or "ALL").strip().lower()
     rows = []
     for v in videos:
         snaps = v.get("snapshots", [])
         if not snaps:
+            continue
+
+        raw_dur = v.get("duration")
+        dur_sec = int(raw_dur) if raw_dur is not None and int(raw_dur) > 0 else None
+        is_short = bool(dur_sec is not None and dur_sec <= 60)
+
+        if fmt == "shorts" and not is_short:
+            continue
+        if fmt == "long" and is_short:
             continue
 
         latest = snaps[0]
@@ -53,7 +63,9 @@ def build_analytics_dataframe(videos: List[Dict]) -> pd.DataFrame:
             "views": current_views,
             "vph": vph,
             "vph_display": vph_status,
-            "duration_min": round(v["duration"] / 60, 1) if v.get("duration") else None,
+            "duration_sec": dur_sec,
+            "duration_min": round(dur_sec / 60, 1) if dur_sec else None,
+            "is_short": is_short,
             "url": v["url"],
             "thumbnail": v["thumbnail"],
             "last_scraped": latest["scraped_at"][:16].replace("T", " "),
@@ -1480,3 +1492,82 @@ def match_competitors_to_my_channels(
                 best_cid = mf["channel_id"]
         mapping[comp["channel_id"]] = best_cid
     return mapping
+
+
+# ─── Nhận Diện Công Thức Tiêu Đề Đang Thắng (1of10 style) ─────────────────────
+
+_TITLE_FORMULA_PATTERNS = [
+    ("Con số cụ thể (Top / X điều / năm)", re.compile(r"\b\d+\b")),
+    ("Câu hỏi kích thích tò mò (?)", re.compile(r"[?？]")),
+    ("Tại sao / Lý do (Why / なぜ)", re.compile(r"(tại sao|vì sao|lý do|\bwhy\b|なぜ|理由)", re.IGNORECASE)),
+    ("Cách làm / Hướng dẫn (How / 方法)", re.compile(r"(cách|hướng dẫn|làm sao|\bhow to\b|\bhow\b|方法|やり方)", re.IGNORECASE)),
+    ("Sự thật / Bí mật (Secret / Truth / 真実)", re.compile(r"(sự thật|bí mật|ẩn giấu|chưa ai kể|secret|truth|hidden|真実|秘密)", re.IGNORECASE)),
+    ("So sánh / Đối đầu (vs / khác biệt)", re.compile(r"(\bvs\.?\b|so với|khác biệt|đối đầu|比較|違い)", re.IGNORECASE)),
+    ("Cảnh báo / Đừng / Sai lầm", re.compile(r"(đừng|sai lầm|cảnh báo|nguy hiểm|mistake|never|warning|危険|やってはいけない)", re.IGNORECASE)),
+    ("Ngoặc vuông / Nhấn mạnh [] 【】", re.compile(r"[\[\]【】]")),
+    ("Liệt kê / Xếp hạng (Top / Best / ランキング)", re.compile(r"(\btop\b|\bbest\b|nhất|hàng đầu|ランキング|最強)", re.IGNORECASE)),
+]
+
+
+def extract_winning_title_formulas(df: pd.DataFrame, min_outlier: float = 1.5) -> List[Dict]:
+    """Phân cụm các video Outlier theo mẫu tiêu đề lặp lại để tìm công thức thắng của ngách."""
+    if df is None or df.empty:
+        return []
+    sub = df[df["outlier_score"] >= min_outlier]
+    if sub.empty:
+        sub = df.head(40)
+
+    results = []
+    for label, pattern in _TITLE_FORMULA_PATTERNS:
+        matched = sub[sub["title"].fillna("").apply(lambda t: bool(pattern.search(str(t))))]
+        if matched.empty:
+            continue
+        top_row = matched.sort_values(by="outlier_score", ascending=False).iloc[0]
+        results.append({
+            "formula": label,
+            "count": int(len(matched)),
+            "avg_outlier": round(float(matched["outlier_score"].mean()), 2),
+            "max_outlier": round(float(matched["outlier_score"].max()), 2),
+            "example_title": str(top_row["title"]),
+            "example_url": str(top_row["url"]),
+        })
+    results.sort(key=lambda x: (x["avg_outlier"], x["count"]), reverse=True)
+    return results
+
+
+# ─── Kiểm Tra Trùng Lặp Chủ Đề Với Kênh Của Tôi (vidIQ style) ────────────────
+
+def find_duplicate_my_videos(
+    idea_title: str,
+    my_videos: List[Dict],
+    min_overlap: float = 0.35,
+    limit: int = 5,
+) -> List[Dict]:
+    """So khớp token tiêu đề ý tưởng mới với danh sách video cũ của kênh để cảnh báo trùng lặp."""
+    if not idea_title or not my_videos:
+        return []
+    idea_tokens = _tokenize_topic(idea_title)
+    if not idea_tokens:
+        return []
+
+    matches = []
+    for v in my_videos:
+        v_title = str(v.get("title") or "")
+        v_tokens = _tokenize_topic(v_title)
+        if not v_tokens:
+            continue
+        shared = idea_tokens & v_tokens
+        if not shared:
+            continue
+        score = len(shared) / max(1, min(len(idea_tokens), len(v_tokens)))
+        if score >= min_overlap:
+            matches.append({
+                "video_id": v.get("video_id", ""),
+                "title": v_title,
+                "url": v.get("url", ""),
+                "view_count": int(v.get("view_count") or 0),
+                "similarity": round(score * 100, 0),
+                "shared_keywords": sorted(shared)[:6],
+            })
+    matches.sort(key=lambda x: x["similarity"], reverse=True)
+    return matches[:limit]

@@ -6,6 +6,7 @@
     currentView: "outliers",
     displayMode: "grid", // "grid" | "table"
     channels: [],
+    allChannels: [],
     videos: [],
     topKeywords: [],
     scheduler: null,
@@ -178,6 +179,7 @@
   // ─── Điều hướng Phân hệ ──────────────────────────────────────────────────────
   function switchView(viewName) {
     state.currentView = viewName;
+    try { localStorage.setItem("vidiq_last_view", viewName); } catch {}
     document.querySelectorAll("[id^='view-']").forEach((sec) => {
       sec.classList.toggle("hidden", sec.id !== `view-${viewName}`);
     });
@@ -220,12 +222,20 @@
     const channelId = $("filterChannelSelect").value || "ALL";
     const minOutlier = $("filterMinOutlier").value || "0";
     const sortBy = $("filterSortSelect").value || "outlier";
+    const formatType = $("filterFormatSelect")?.value || "ALL";
     const search = $("filterSearchInput").value || "";
+
+    try {
+      localStorage.setItem("vidiq_filter_format", formatType);
+      localStorage.setItem("vidiq_filter_min_outlier", minOutlier);
+      localStorage.setItem("vidiq_filter_sort", sortBy);
+    } catch {}
 
     const qs = new URLSearchParams({
       channel_id: channelId,
       min_outlier: minOutlier,
       sort_by: sortBy,
+      format_type: formatType,
       search,
       owner_my_channel_id: state.activeNicheId || "ALL",
     });
@@ -233,15 +243,18 @@
     try {
       const data = await apiFetch(`/api/overview?${qs.toString()}`);
       state.channels = data.channels || [];
+      state.allChannels = data.all_channels || data.channels || [];
       state.videos = data.videos || [];
       state.topKeywords = data.top_keywords || [];
       state.scheduler = data.scheduler || null;
       state.hasEnvApiKey = Boolean(data.has_env_api_key);
+      updateAlertBadge(Number(data.unread_alerts || 0));
 
       updateApiKeyIndicator();
       renderChannelFilterOptions(channelId);
       renderKpis(data.metrics || {});
       renderOutliersList();
+      loadTitleFormulas(channelId, minOutlier, formatType);
       renderTrackedChannelsPanel();
       renderSchedulerStatus();
       populateVideoSelectors();
@@ -272,8 +285,9 @@
     const ideaChSel = $("ideaSourceChannelSelect");
     if (ideaChSel) {
       const prevIdeaCh = ideaChSel.value || "ALL";
-      const ideaHtml = ['<option value="ALL">Tất cả kênh đối thủ</option>'];
-      state.channels.forEach((ch) => {
+      const ideaSourceList = (state.allChannels && state.allChannels.length) ? state.allChannels : state.channels;
+      const ideaHtml = [`<option value="ALL">Tất cả kênh đối thủ (${ideaSourceList.length})</option>`];
+      ideaSourceList.forEach((ch) => {
         const isSel = ch.channel_id === prevIdeaCh ? "selected" : "";
         ideaHtml.push(`<option value="${esc(ch.channel_id)}" ${isSel}>${esc(ch.channel_name)}</option>`);
       });
@@ -367,8 +381,11 @@
                 <button type="button" data-action="open-ai" data-vid="${esc(v.video_id)}" class="card-btn card-btn-primary flex-1">
                   Phân tích AI
                 </button>
+                <button type="button" data-clone-ch="${esc(v.channel_id)}" data-clone-title="${esc(v.title)}" class="card-btn text-emerald-300 border-emerald-500/30" title="Nhân bản công thức sang Ý Tưởng">
+                  Nhân bản
+                </button>
                 <button type="button" data-action="open-spy" data-vid="${esc(v.video_id)}" class="card-btn" title="Soi thẻ từ khóa ẩn & điểm SEO">
-                  Soi từ khóa
+                  SEO
                 </button>
                 <button type="button" data-action="open-vph" data-vid="${esc(v.video_id)}" class="card-btn" title="Xem biểu đồ tăng trưởng">
                   Biểu đồ
@@ -802,6 +819,9 @@
   function updateIdeaSubTabStyles(counts = {}) {
     if (counts.new !== undefined) $("ideaCountNew").textContent = String(counts.new);
     if (counts.saved !== undefined) $("ideaCountSaved").textContent = String(counts.saved);
+    if (counts.scripting !== undefined && $("ideaCountScripting")) $("ideaCountScripting").textContent = String(counts.scripting);
+    if (counts.editing !== undefined && $("ideaCountEditing")) $("ideaCountEditing").textContent = String(counts.editing);
+    if (counts.published !== undefined && $("ideaCountPublished")) $("ideaCountPublished").textContent = String(counts.published);
     if (counts.dismissed !== undefined) $("ideaCountDismissed").textContent = String(counts.dismissed);
 
     document.querySelectorAll(".idea-tab-btn").forEach((btn) => {
@@ -846,9 +866,20 @@
 
     col.innerHTML = state.dailyIdeas.map((idea) => {
       const isSaved = idea.status === "saved";
+      const isScripting = idea.status === "scripting";
+      const isEditing = idea.status === "editing";
+      const isPublished = idea.status === "published";
       const isDismissed = idea.status === "dismissed";
       const isActive = state.activeBlueprintIdeaId === idea.id;
       const hasBlueprint = Boolean(idea.blueprint_md);
+
+      const nextStatusBtn = isSaved
+        ? `<button type="button" data-idea-status="scripting" data-idea-id="${idea.id}" class="px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/30 text-xs text-cyan-300 border border-cyan-500/25 transition">→ Đang viết</button>`
+        : (isScripting
+          ? `<button type="button" data-idea-status="editing" data-idea-id="${idea.id}" class="px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/30 text-xs text-amber-300 border border-amber-500/25 transition">→ Đang dựng</button>`
+          : (isEditing
+            ? `<button type="button" data-idea-status="published" data-idea-id="${idea.id}" class="px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/30 text-xs text-emerald-300 border border-emerald-500/25 transition">✓ Đã đăng</button>`
+            : ""));
 
       return `
         <article class="panel p-4 space-y-3 transition ${isActive ? "border-blue-500 bg-[#141d30]" : "hover:border-[#314468]"}">
@@ -856,17 +887,20 @@
             <div class="flex items-center gap-2">
               ${predictionBadgeHtml(idea.prediction, idea.score)}
               ${hasBlueprint ? '<span class="px-2 py-0.5 rounded text-xs font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">Đã viết sẵn kịch bản</span>' : ""}
+              ${isPublished ? '<span class="px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Đã đăng</span>' : ""}
             </div>
-            <div class="flex items-center gap-1.5">
-              ${!isSaved
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-copy-title="${esc(idea.title)}"
+                class="px-2 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs text-slate-300 hover:text-white border border-[var(--border-subtle)] transition" title="Sao chép tiêu đề">
+                Copy
+              </button>
+              ${nextStatusBtn}
+              ${!isSaved && !isScripting && !isEditing && !isPublished
                 ? `<button type="button" data-idea-status="saved" data-idea-id="${idea.id}"
                     class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:bg-emerald-600/25 text-xs font-medium text-emerald-400 border border-emerald-500/25 transition">
                     ★ Lưu lại
                   </button>`
-                : `<button type="button" data-idea-status="new" data-idea-id="${idea.id}"
-                    class="px-2.5 py-1 rounded bg-emerald-500/20 text-xs font-semibold text-emerald-300 border border-emerald-500/30">
-                    ★ Đã lưu
-                  </button>`
+                : ""
               }
               ${!isDismissed
                 ? `<button type="button" data-idea-status="dismissed" data-idea-id="${idea.id}"
@@ -4843,6 +4877,477 @@
     $("autoInferVoiceBtn")?.addEventListener("click", autoInferVoiceProfile);
   }
 
+  // ─── Cảnh Báo Video Đột Phá & Cấu Hình Mặc Định Ngách ─────────────────────────
+  function updateAlertBadge(count) {
+    const badge = $("headerAlertBadge");
+    if (!badge) return;
+    if (count > 0) {
+      badge.textContent = count > 99 ? "99+" : String(count);
+      badge.classList.remove("hidden");
+    } else {
+      badge.classList.add("hidden");
+    }
+  }
+
+  function renderAlertsList(alerts) {
+    const box = $("alertsListContainer");
+    if (!box) return;
+    if (!alerts || !alerts.length) {
+      box.innerHTML = '<div class="text-xs text-slate-400 text-center py-6">Chưa có cảnh báo nào. Bấm "Quét cảnh báo ngay" để kiểm tra.</div>';
+      return;
+    }
+    box.innerHTML = alerts.map((a) => `
+      <div class="p-3 rounded-md border ${a.is_read ? "bg-[var(--bg-input)] border-[var(--border-subtle)] opacity-75" : "bg-amber-500/10 border-amber-500/30"} flex items-start justify-between gap-3">
+        <div class="min-w-0 space-y-0.5">
+          <div class="flex items-center gap-2">
+            <span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">${Number(a.outlier_score).toFixed(2)}x</span>
+            <a href="${esc(a.url)}" target="_blank" rel="noopener" class="text-xs font-semibold text-slate-100 hover:text-blue-400 truncate">${esc(a.title)}</a>
+          </div>
+          <div class="text-[11px] text-slate-400">${esc(a.channel_name)} • ${Number(a.views || 0).toLocaleString("vi-VN")} views</div>
+        </div>
+        <div class="shrink-0 flex items-center gap-1.5">
+          <button type="button" data-alert-to-idea-ch="${esc(a.channel_id)}" data-alert-to-idea-title="${esc(a.title)}"
+            class="text-[11px] px-2 py-1 rounded bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-white font-medium">
+            Tạo ý tưởng
+          </button>
+          ${!a.is_read ? `<button type="button" data-read-alert-id="${a.id}" class="text-[11px] px-2 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-slate-200">Đã xem</button>` : ""}
+        </div>
+      </div>
+    `).join("");
+  }
+
+  async function openAlertsModal() {
+    $("alertsModal")?.classList.remove("hidden");
+    try {
+      const [al, cfg] = await Promise.all([apiFetch("/api/alerts"), apiFetch("/api/alerts/settings")]);
+      updateAlertBadge(Number(al.unread_count || 0));
+      renderAlertsList(al.alerts || []);
+      const s = cfg.settings || {};
+      if ($("alertMinOutlierInput")) $("alertMinOutlierInput").value = s.min_outlier ?? 3.0;
+      if ($("alertWebhookTypeSelect")) $("alertWebhookTypeSelect").value = s.webhook_type || "discord";
+      if ($("alertTelegramChatIdInput")) $("alertTelegramChatIdInput").value = s.telegram_chat_id || "";
+      if ($("alertWebhookUrlInput")) $("alertWebhookUrlInput").value = s.webhook_url || "";
+      if ($("alertEnabledCheckbox")) $("alertEnabledCheckbox").checked = s.enabled !== false;
+    } catch (err) {
+      toast(`Lỗi tải cảnh báo: ${err.message}`, "error");
+    }
+  }
+
+  async function applyActiveNicheProfile() {
+    const nid = state.activeNicheId || "ALL";
+    try {
+      const res = await apiFetch(`/api/niche-profiles/${encodeURIComponent(nid)}`);
+      const p = res.profile || {};
+      if ($("ideaLangSelect") && p.default_lang) {
+        $("ideaLangSelect").value = p.default_lang;
+      }
+      if ($("ideaFocusInput") && !$("ideaFocusInput").value.trim() && (p.tone_style || p.notes)) {
+        const parts = [p.tone_style, p.audience, p.notes].filter(Boolean);
+        $("ideaFocusInput").placeholder = parts.join(" | ").slice(0, 140);
+      }
+    } catch {}
+  }
+
+  async function openNicheProfileModal() {
+    const nid = state.activeNicheId || "ALL";
+    $("nicheProfileModal")?.classList.remove("hidden");
+    const lbl = $("nicheProfileSubtitle");
+    if (lbl) lbl.textContent = nid === "ALL" ? "Đang sửa cấu hình mặc định chung (tất cả ngách)." : `Đang sửa cấu hình cho ngách ID: ${nid}`;
+    try {
+      const res = await apiFetch(`/api/niche-profiles/${encodeURIComponent(nid)}`);
+      const p = res.profile || {};
+      $("npDefaultLangSelect").value = p.default_lang || "Tiếng Việt";
+      $("npToneStyleInput").value = p.tone_style || "";
+      $("npAudienceInput").value = p.audience || "";
+      $("npForbiddenWordsInput").value = p.forbidden_words || "";
+      $("npNotesInput").value = p.notes || "";
+    } catch (err) {
+      toast(`Lỗi tải cấu hình ngách: ${err.message}`, "error");
+    }
+  }
+
+  function applyTheme(theme) {
+    const isLight = theme === "light";
+    document.documentElement.classList.toggle("theme-light", isLight);
+    document.documentElement.classList.toggle("dark", !isLight);
+    const icon = $("themeToggleIcon");
+    if (icon) icon.setAttribute("data-lucide", isLight ? "moon" : "sun");
+    try { localStorage.setItem("vidiq_theme", isLight ? "light" : "dark"); } catch {}
+    refreshIcons();
+  }
+
+  function buildCommandItems(query) {
+    const q = (query || "").trim().toLowerCase();
+    const items = [];
+    Object.entries(VIEW_TITLES).forEach(([id, title]) => {
+      items.push({ group: "Phân hệ", label: title, meta: id, action: () => switchView(id) });
+    });
+    const quickActions = [
+      { label: "Quét cảnh báo video đột phá ngay", meta: "Alerts", action: () => { openAlertsModal(); } },
+      { label: "Mở cấu hình mặc định theo ngách", meta: "Niche", action: () => { openNicheProfileModal(); } },
+      { label: "Xuất danh sách Ý tưởng (CSV)", meta: "Export", action: () => { window.location.href = `/api/ideas/export?format=csv&status=${encodeURIComponent(state.ideaTab || "ALL")}`; } },
+      { label: "Xuất danh sách Ý tưởng (Markdown)", meta: "Export", action: () => { window.location.href = `/api/ideas/export?format=md&status=${encodeURIComponent(state.ideaTab || "ALL")}`; } },
+      { label: "Đổi giao diện Sáng / Tối", meta: "Theme", action: () => applyTheme(document.documentElement.classList.contains("theme-light") ? "dark" : "light") },
+      { label: "Mở Khóa kết nối AI", meta: "Config", action: () => $("openAiConfigBtn")?.click() },
+    ];
+    quickActions.forEach((a) => items.push({ group: "Hành động nhanh", ...a }));
+    const allCh = (state.allChannels && state.allChannels.length) ? state.allChannels : state.channels;
+    allCh.forEach((ch) => {
+      items.push({
+        group: "Kênh đối thủ",
+        label: ch.channel_name,
+        meta: "Học ý tưởng",
+        action: () => {
+          switchView("ideas");
+          const sel = $("ideaSourceChannelSelect");
+          if (sel) sel.value = ch.channel_id;
+          toast(`Đã chọn kênh "${ch.channel_name}" để học ý tưởng.`, "info");
+        },
+      });
+    });
+    if (!q) return items.slice(0, 24);
+    return items.filter((it) => it.label.toLowerCase().includes(q) || it.group.toLowerCase().includes(q) || (it.meta || "").toLowerCase().includes(q)).slice(0, 24);
+  }
+
+  let currentCommandItems = [];
+
+  function renderCommandPalette(query) {
+    const box = $("commandPaletteResults");
+    if (!box) return;
+    currentCommandItems = buildCommandItems(query);
+    if (!currentCommandItems.length) {
+      box.innerHTML = '<div class="text-xs text-slate-400 text-center py-6">Không tìm thấy mục phù hợp.</div>';
+      return;
+    }
+    box.innerHTML = currentCommandItems.map((it, idx) => `
+      <button type="button" data-cmd-idx="${idx}" class="w-full px-3 py-2 rounded-md hover:bg-[var(--bg-elevated)] text-left flex items-center justify-between gap-3 transition">
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-slate-100 truncate">${esc(it.label)}</div>
+          <div class="text-[11px] text-slate-400">${esc(it.group)}</div>
+        </div>
+        <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border-subtle)] text-slate-400">${esc(it.meta || "")}</span>
+      </button>
+    `).join("");
+  }
+
+  function openCommandPalette() {
+    const modal = $("commandPaletteModal");
+    const inp = $("commandPaletteInput");
+    if (!modal || !inp) return;
+    modal.classList.remove("hidden");
+    inp.value = "";
+    renderCommandPalette("");
+    setTimeout(() => inp.focus(), 10);
+  }
+
+  function closeCommandPalette() {
+    $("commandPaletteModal")?.classList.add("hidden");
+  }
+
+  function bindRoadmapEnhancements() {
+    $("filterFormatSelect")?.addEventListener("change", loadOverview);
+    $("themeToggleBtn")?.addEventListener("click", () => {
+      applyTheme(document.documentElement.classList.contains("theme-light") ? "dark" : "light");
+    });
+    $("openCommandPaletteBtn")?.addEventListener("click", openCommandPalette);
+    $("commandPaletteInput")?.addEventListener("input", (e) => renderCommandPalette(e.target.value));
+    $("commandPaletteResults")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-cmd-idx]");
+      if (!btn) return;
+      const item = currentCommandItems[Number(btn.getAttribute("data-cmd-idx"))];
+      closeCommandPalette();
+      if (item && typeof item.action === "function") item.action();
+    });
+    $("commandPaletteModal")?.addEventListener("click", (e) => {
+      if (e.target.id === "commandPaletteModal") closeCommandPalette();
+    });
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openCommandPalette();
+      } else if (e.key === "Escape") {
+        closeCommandPalette();
+        $("alertsModal")?.classList.add("hidden");
+        $("nicheProfileModal")?.classList.add("hidden");
+        $("packagingChangesModal")?.classList.add("hidden");
+        $("aiCoachModal")?.classList.add("hidden");
+      }
+    });
+
+    // 1-click "Nhân bản" công thức từ bất kỳ thẻ video Outlier nào
+    $("outliersGridContainer")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-clone-title]");
+      if (!btn) return;
+      const chId = btn.getAttribute("data-clone-ch") || "ALL";
+      const title = btn.getAttribute("data-clone-title") || "";
+      switchView("ideas");
+      const sel = $("ideaSourceChannelSelect");
+      if (sel) sel.value = chId;
+      const focus = $("ideaFocusInput");
+      if (focus) focus.value = `Nhân bản công thức từ video đột phá: ${title}`;
+      toast("Đã nạp công thức sang tab Ý Tưởng!", "success");
+    });
+
+    // Lịch sử đổi tiêu đề & ảnh bìa đối thủ (ViewStats style)
+    $("togglePackagingLogBtn")?.addEventListener("click", openPackagingChangesModal);
+    $("closePackagingModalBtn")?.addEventListener("click", () => $("packagingChangesModal")?.classList.add("hidden"));
+
+    // Kiểm tra trùng chủ đề với video cũ trên kênh của tôi
+    $("checkIdeaDuplicateBtn")?.addEventListener("click", async () => {
+      const title = ($("ideaFocusInput")?.value || "").trim();
+      const box = $("ideaDuplicateResult");
+      if (!box) return;
+      if (title.length < 2) {
+        toast("Hãy nhập ít nhất 2 ký tự chủ đề để kiểm tra.", "info");
+        return;
+      }
+      try {
+        const res = await apiFetch(`/api/ideas/check-duplicate?title=${encodeURIComponent(title)}&my_channel_id=${encodeURIComponent(state.activeNicheId || "")}`);
+        const matches = res.matches || [];
+        box.classList.remove("hidden");
+        if (!matches.length) {
+          box.className = "mt-1.5 text-[11px] px-2.5 py-1.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
+          box.textContent = "Chưa phát hiện video cũ nào trên kênh bạn trùng chủ đề này — làm mới thoải mái!";
+        } else {
+          box.className = "mt-1.5 text-[11px] px-2.5 py-1.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-200 space-y-1";
+          box.innerHTML = `<div class="font-semibold">Phát hiện ${matches.length} video cũ có chủ đề tương tự:</div>` +
+            matches.map((m) => `<div>• <a href="${esc(m.url)}" target="_blank" rel="noopener" class="underline hover:text-white">${esc(m.title)}</a> (${m.similarity}% trùng • ${Number(m.view_count).toLocaleString("vi-VN")} views)</div>`).join("");
+        }
+      } catch (err) {
+        toast(`Lỗi kiểm tra trùng: ${err.message}`, "error");
+      }
+    });
+
+    // AI Coach Chat modal (vidIQ style)
+    $("headerCoachBtn")?.addEventListener("click", () => {
+      $("aiCoachModal")?.classList.remove("hidden");
+      setTimeout(() => $("aiCoachInput")?.focus(), 20);
+      refreshIcons();
+    });
+    $("closeAiCoachModalBtn")?.addEventListener("click", () => $("aiCoachModal")?.classList.add("hidden"));
+    document.querySelectorAll("[data-coach-prompt]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const inp = $("aiCoachInput");
+        if (inp) {
+          inp.value = chip.getAttribute("data-coach-prompt") || "";
+          $("aiCoachForm")?.requestSubmit();
+        }
+      });
+    });
+    $("aiCoachForm")?.addEventListener("submit", handleAiCoachSubmit);
+
+    $("exportIdeasCsvBtn")?.addEventListener("click", () => {
+      window.location.href = `/api/ideas/export?format=csv&status=${encodeURIComponent(state.ideaTab || "ALL")}`;
+    });
+
+    // Copy nhanh tiêu đề ý tưởng
+    $("ideasListColumn")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-copy-title]");
+      if (!btn) return;
+      const text = btn.getAttribute("data-copy-title") || "";
+      navigator.clipboard?.writeText(text).then(
+        () => toast("Đã sao chép tiêu đề!", "success"),
+        () => toast("Không sao chép được.", "error")
+      );
+    });
+
+    // Alerts modal
+    $("headerAlertsBtn")?.addEventListener("click", openAlertsModal);
+    $("closeAlertsModalBtn")?.addEventListener("click", () => $("alertsModal")?.classList.add("hidden"));
+    $("alertsListContainer")?.addEventListener("click", async (e) => {
+      const ideaBtn = e.target.closest("[data-alert-to-idea-ch]");
+      if (ideaBtn) {
+        const chId = ideaBtn.getAttribute("data-alert-to-idea-ch") || "ALL";
+        const title = ideaBtn.getAttribute("data-alert-to-idea-title") || "";
+        $("alertsModal")?.classList.add("hidden");
+        switchView("ideas");
+        const sel = $("ideaSourceChannelSelect");
+        if (sel) sel.value = chId;
+        const focus = $("ideaFocusInput");
+        if (focus) focus.value = `Khai thác góc nhìn mới & nâng cấp từ video đột phá: ${title}`;
+        toast("Đã chuyển video cảnh báo sang tab Ý Tưởng!", "success");
+        return;
+      }
+      const btn = e.target.closest("[data-read-alert-id]");
+      if (!btn) return;
+      const id = btn.getAttribute("data-read-alert-id");
+      try {
+        const res = await apiFetch(`/api/alerts/${id}/read`, { method: "PATCH" });
+        updateAlertBadge(Number(res.unread_count || 0));
+        const al = await apiFetch("/api/alerts");
+        renderAlertsList(al.alerts || []);
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+    $("scanAlertsNowBtn")?.addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/alerts/scan", { method: "POST" });
+        updateAlertBadge(Number(res.unread_count || 0));
+        renderAlertsList(res.alerts || []);
+        toast(`Đã quét xong: phát hiện ${res.new_alerts || 0} cảnh báo mới.`, "success");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+    $("markAllAlertsReadBtn")?.addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/alerts/read-all", { method: "POST" });
+        updateAlertBadge(0);
+        const al = await apiFetch("/api/alerts");
+        renderAlertsList(al.alerts || []);
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+    $("saveAlertSettingsBtn")?.addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/alerts/settings", {
+          method: "PUT",
+          body: JSON.stringify({
+            min_outlier: parseFloat($("alertMinOutlierInput").value) || 3.0,
+            webhook_type: $("alertWebhookTypeSelect").value || "discord",
+            telegram_chat_id: $("alertTelegramChatIdInput").value.trim(),
+            webhook_url: $("alertWebhookUrlInput").value.trim(),
+            enabled: Boolean($("alertEnabledCheckbox").checked),
+          }),
+        });
+        toast("Đã lưu cài đặt cảnh báo Outlier!", "success");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+
+    // Niche profile modal
+    $("openNicheProfileBtn")?.addEventListener("click", openNicheProfileModal);
+    $("closeNicheProfileModalBtn")?.addEventListener("click", () => $("nicheProfileModal")?.classList.add("hidden"));
+    $("cancelNicheProfileBtn")?.addEventListener("click", () => $("nicheProfileModal")?.classList.add("hidden"));
+    $("saveNicheProfileBtn")?.addEventListener("click", async () => {
+      const nid = state.activeNicheId || "ALL";
+      try {
+        await apiFetch(`/api/niche-profiles/${encodeURIComponent(nid)}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            default_lang: $("npDefaultLangSelect").value || "Tiếng Việt",
+            tone_style: $("npToneStyleInput").value.trim(),
+            audience: $("npAudienceInput").value.trim(),
+            forbidden_words: $("npForbiddenWordsInput").value.trim(),
+            notes: $("npNotesInput").value.trim(),
+          }),
+        });
+        $("nicheProfileModal")?.classList.add("hidden");
+        applyActiveNicheProfile();
+        toast("Đã lưu cấu hình mặc định cho ngách!", "success");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+  }
+
+  const coachHistory = [];
+
+  async function loadTitleFormulas(channelId, minOutlier, formatType) {
+    const panel = $("titleFormulasPanel");
+    const strip = $("titleFormulasStrip");
+    if (!panel || !strip) return;
+    try {
+      const qs = new URLSearchParams({
+        channel_id: channelId || "ALL",
+        min_outlier: String(Math.max(1.2, parseFloat(minOutlier) || 1.5)),
+        owner_my_channel_id: state.activeNicheId || "ALL",
+        format_type: formatType || "ALL",
+      });
+      const res = await apiFetch(`/api/outliers/title-formulas?${qs.toString()}`);
+      const list = res.formulas || [];
+      if (!list.length) {
+        panel.classList.add("hidden");
+        return;
+      }
+      panel.classList.remove("hidden");
+      strip.innerHTML = list.slice(0, 6).map((f) => `
+        <a href="${esc(f.example_url)}" target="_blank" rel="noopener" title="Ví dụ cao nhất (${f.max_outlier}x): ${esc(f.example_title)}"
+          class="px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[11px] text-slate-200 flex items-center gap-1.5 transition">
+          <span class="font-semibold">${esc(f.formula)}</span>
+          <span class="text-emerald-400 font-bold">${Number(f.avg_outlier).toFixed(1)}x</span>
+          <span class="text-slate-400">(${f.count})</span>
+        </a>
+      `).join("");
+    } catch {}
+  }
+
+  async function openPackagingChangesModal() {
+    $("packagingChangesModal")?.classList.remove("hidden");
+    const box = $("packagingChangesList");
+    if (!box) return;
+    box.innerHTML = '<div class="text-xs text-slate-400 text-center py-4">Đang tải lịch sử...</div>';
+    try {
+      const res = await apiFetch("/api/packaging-changes?limit=40");
+      const list = res.changes || [];
+      if (!list.length) {
+        box.innerHTML = '<div class="text-xs text-slate-400 text-center py-6">Chưa ghi nhận thay đổi nào. Từ các lần quét sau, hệ thống sẽ tự lưu mỗi khi đối thủ đổi tiêu đề hoặc thumbnail!</div>';
+        return;
+      }
+      box.innerHTML = list.map((c) => `
+        <div class="p-3 rounded-md bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-blue-300">${c.field_type === "title" ? "Đổi tiêu đề" : "Đổi thumbnail"} • ${esc(c.channel_name)}</span>
+            <span class="text-[11px] text-slate-400">${esc((c.detected_at || "").slice(0, 16).replace("T", " "))} • ${Number(c.views_at_change || 0).toLocaleString("vi-VN")} views</span>
+          </div>
+          <div class="text-rose-300/90 line-through">${esc(c.old_value)}</div>
+          <div class="text-emerald-300 font-medium">→ ${esc(c.new_value)}</div>
+        </div>
+      `).join("");
+    } catch (err) {
+      box.innerHTML = `<div class="text-xs text-rose-400 text-center py-4">Lỗi: ${esc(err.message)}</div>`;
+    }
+  }
+
+  async function handleAiCoachSubmit(e) {
+    e.preventDefault();
+    const inp = $("aiCoachInput");
+    const box = $("aiCoachMessages");
+    const btn = $("aiCoachSendBtn");
+    const q = (inp?.value || "").trim();
+    if (!q || !box) return;
+    inp.value = "";
+    box.insertAdjacentHTML("beforeend", `<div class="p-3 rounded-lg bg-[var(--brand-blue)]/20 border border-blue-500/30 text-slate-100 text-xs ml-8">${esc(q)}</div>`);
+    const loadingId = "coach-loading-" + Date.now();
+    box.insertAdjacentHTML("beforeend", `<div id="${loadingId}" class="p-3 rounded-lg bg-[var(--bg-elevated)] text-slate-400 text-xs mr-8">Đang phân tích dữ liệu kênh & đối thủ...</div>`);
+    box.scrollTop = box.scrollHeight;
+    if (btn) btn.disabled = true;
+    try {
+      const apiKey = (localStorage.getItem("yt_gemini_api_key") || "").trim();
+      const modelName = localStorage.getItem("yt_gemini_model") || "gemini-3.8-flash";
+      const res = await apiFetch("/api/ai/coach", {
+        method: "POST",
+        body: JSON.stringify({
+          question: q,
+          history: coachHistory.slice(-6),
+          my_channel_id: state.activeNicheId || "",
+          owner_my_channel_id: state.activeNicheId || "ALL",
+          api_key: apiKey,
+          model_name: modelName,
+        }),
+      });
+      const ans = res.answer || "Chưa có phản hồi.";
+      coachHistory.push({ role: "user", text: q }, { role: "model", text: ans });
+      const el = $(loadingId);
+      if (el) {
+        el.className = "p-3 rounded-lg bg-[var(--bg-elevated)] text-slate-200 text-xs mr-8 prose prose-invert prose-xs max-w-none leading-relaxed";
+        el.innerHTML = window.marked ? marked.parse(ans) : esc(ans).replace(/\n/g, "<br>");
+      }
+    } catch (err) {
+      const el = $(loadingId);
+      if (el) {
+        el.className = "p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs mr-8";
+        el.textContent = `Lỗi AI Coach: ${err.message}`;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+      box.scrollTop = box.scrollHeight;
+    }
+  }
+
   // ─── Khởi động ───────────────────────────────────────────────────────────────
   document.addEventListener("DOMContentLoaded", () => {
     const cleanAutofilledSearch = () => {
@@ -4858,12 +5363,25 @@
       return false;
     };
 
+    try {
+      const savedTheme = localStorage.getItem("vidiq_theme");
+      if (savedTheme === "light") applyTheme("light");
+      const savedFmt = localStorage.getItem("vidiq_filter_format");
+      const savedMin = localStorage.getItem("vidiq_filter_min_outlier");
+      const savedSort = localStorage.getItem("vidiq_filter_sort");
+      if (savedFmt && $("filterFormatSelect")) $("filterFormatSelect").value = savedFmt;
+      if (savedMin && $("filterMinOutlier")) $("filterMinOutlier").value = savedMin;
+      if (savedSort && $("filterSortSelect")) $("filterSortSelect").value = savedSort;
+    } catch {}
+
     bindEvents();
     bindSkillStandardTools();
+    bindRoadmapEnhancements();
     cleanAutofilledSearch();
     refreshIcons();
     loadOverview();
     loadGoogleAuthStatus();
+    applyActiveNicheProfile();
 
     // Trình duyệt đôi khi tự điền sau DOMContentLoaded vài trăm ms
     setTimeout(() => {
@@ -4884,6 +5402,13 @@
     if (targetView) {
       switchView(targetView);
       window.history.replaceState({}, document.title, window.location.pathname);
+    } else {
+      try {
+        const lastView = localStorage.getItem("vidiq_last_view");
+        if (lastView && VIEW_TITLES[lastView] && lastView !== "outliers") {
+          switchView(lastView);
+        }
+      } catch {}
     }
   });
 })();

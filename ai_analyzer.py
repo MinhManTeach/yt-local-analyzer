@@ -1306,3 +1306,43 @@ Trả về DUY NHẤT JSON hợp lệ bằng Tiếng Việt gồm đúng 5 trư�
         "signature_phrases": str(parsed.get("signature_phrases") or "").strip(),
         "no_claim_rules": str(parsed.get("no_claim_rules") or "").strip(),
     }
+
+
+def chat_ai_coach(
+    api_key: str,
+    question: str,
+    context_summary: str,
+    history: Optional[List[Dict]] = None,
+    model_name: str = "gemini-3.8-flash",
+) -> str:
+    """Trợ lý AI Coach kiểu vidIQ: trả lời trực tiếp dựa trên dữ liệu thật của kênh & đối thủ."""
+    client = genai.Client(api_key=api_key)
+    hist_lines = []
+    for h in (history or [])[-6:]:
+        role = "Người dùng" if h.get("role") == "user" else "AI Coach"
+        hist_lines.append(f"{role}: {str(h.get('text') or '')[:600]}")
+    hist_block = "\n".join(hist_lines) if hist_lines else "(Chưa có hội thoại trước đó)"
+
+    prompt = f"""
+Bạn là AI Coach YouTube chiến lược (giống vidIQ AI Coach), trả lời bằng tiếng Việt thực chiến, ngắn gọn, đi thẳng vào hành động và bám sát dữ liệu thực tế dưới đây.
+
+=== DỮ LIỆU NGỮ CẢNH HIỆN TẠI ===
+{context_summary}
+
+=== LỊCH SỬ TRÒ CHUYỆN GẦN ĐÂY ===
+{hist_block}
+
+=== CÂU HỎI MỚI CỦA NHÀ SÁNG TẠO ===
+{question}
+
+Yêu cầu:
+- Nếu dữ liệu có con số hoặc tên video cụ thể, hãy trích dẫn trực tiếp.
+- Ưu tiên đưa ra 2–4 gạch đầu dòng hành động rõ ràng, dễ làm ngay.
+- Không bịa số liệu không có trong ngữ cảnh.
+"""
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
+        contents=prompt,
+    )
+    return (response.text or "").strip()

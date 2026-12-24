@@ -1,10 +1,13 @@
 import argparse
+import json
 import logging
 import threading
 import time
+import urllib.request
 from datetime import datetime, timedelta, timezone
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
+import analytics
 import database as db
 import scraper
 
@@ -62,12 +65,92 @@ def run_scrape_cycle(max_videos: int = 40, source: str = "auto-scheduler") -> Di
         len(channels),
         videos_saved,
     )
+    new_alerts = 0
+    try:
+        new_alerts = check_and_record_outlier_alerts()
+    except Exception as exc:
+        logger.warning("Lỗi kiểm tra cảnh báo Outlier: %s", exc)
     return {
         "channels_total": len(channels),
         "channels_ok": channels_ok,
         "videos_saved": videos_saved,
+        "new_alerts": new_alerts,
         "errors": errors,
     }
+
+
+def _send_webhook_notification(settings: Dict, alerts: List[Dict]):
+    webhook_url = (settings.get("webhook_url") or "").strip()
+    if not webhook_url or not alerts:
+        return
+    lines = ["🔥 **Phát hiện video Outlier mới:**"]
+    for a in alerts[:5]:
+        lines.append(
+            f"- **{a['outlier_score']:.2f}x** | {a['title']} ({a['channel_name']}) — {a['views']:,} views\n  {a['url']}"
+        )
+    if len(alerts) > 5:
+        lines.append(f"...và {len(alerts) - 5} video khác trong Trạm Phân Tích YT.")
+    text = "\n".join(lines)
+
+    wtype = (settings.get("webhook_type") or "discord").lower()
+    if wtype == "telegram":
+        chat_id = (settings.get("telegram_chat_id") or "").strip()
+        if not chat_id:
+            return
+        payload = json.dumps({"chat_id": chat_id, "text": text, "disable_web_page_preview": False}).encode("utf-8")
+    else:
+        payload = json.dumps({"content": text}).encode("utf-8")
+
+    req = urllib.request.Request(
+        webhook_url,
+        data=payload,
+        headers={"Content-Type": "application/json", "User-Agent": "YT-Local-Analyzer/1.0"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        resp.read()
+
+
+def check_and_record_outlier_alerts() -> int:
+    """Quét bảng video hiện tại, ghi cảnh báo Outlier mới và gửi webhook nếu đã cấu hình."""
+    settings = db.get_alert_settings()
+    if not settings.get("enabled", True):
+        return 0
+    threshold = float(settings.get("min_outlier", 3.0))
+    raw_videos = db.get_videos_with_snapshots("ALL")
+    df = analytics.build_analytics_dataframe(raw_videos)
+    if df.empty:
+        return 0
+
+    hot = df[df["outlier_score"] >= threshold].sort_values(by="outlier_score", ascending=False).head(30)
+    newly_added = []
+    for _, row in hot.iterrows():
+        is_new = db.record_outlier_alert(
+            video_id=str(row["video_id"]),
+            channel_id=str(row["channel_id"]),
+            channel_name=str(row["channel_name"]),
+            title=str(row["title"]),
+            url=str(row["url"]),
+            outlier_score=float(row["outlier_score"]),
+            views=int(row["views"]),
+            vph=float(row["vph"]),
+        )
+        if is_new:
+            newly_added.append({
+                "video_id": str(row["video_id"]),
+                "channel_name": str(row["channel_name"]),
+                "title": str(row["title"]),
+                "url": str(row["url"]),
+                "outlier_score": float(row["outlier_score"]),
+                "views": int(row["views"]),
+            })
+
+    if newly_added and settings.get("webhook_url"):
+        try:
+            _send_webhook_notification(settings, newly_added)
+        except Exception as exc:
+            logger.warning("Gửi webhook cảnh báo thất bại: %s", exc)
+    return len(newly_added)
 
 
 class BackgroundScheduler:

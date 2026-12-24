@@ -11,7 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
 </head>
 <body class="min-h-screen flex flex-col lg:flex-row">
 
@@ -124,6 +124,30 @@
           <option value="ALL">Ngách: Tất cả</option>
         </select>
 
+        <button id="openCommandPaletteBtn" type="button" title="Tìm nhanh tab, kênh hoặc lệnh (Ctrl+K)"
+          class="hidden md:flex px-2.5 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-300 items-center gap-1.5 transition">
+          <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400"></i>
+          <span>Tìm nhanh</span>
+          <kbd class="px-1 py-0.2 rounded bg-[var(--bg-input)] border border-[var(--border-subtle)] text-[10px] text-slate-400">Ctrl+K</kbd>
+        </button>
+
+        <button id="themeToggleBtn" type="button" title="Chuyển giao diện Sáng / Tối"
+          class="px-2.5 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-200 flex items-center transition">
+          <i id="themeToggleIcon" data-lucide="sun" class="w-3.5 h-3.5 text-amber-400"></i>
+        </button>
+
+        <button id="headerCoachBtn" type="button" title="Trợ lý AI Coach hiểu ngữ cảnh kênh của bạn"
+          class="px-2.5 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-cyan-300 flex items-center gap-1.5 transition">
+          <i data-lucide="message-square-sparkles" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">AI Coach</span>
+        </button>
+
+        <button id="headerAlertsBtn" type="button" title="Cảnh báo video đột phá của đối thủ"
+          class="relative px-2.5 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
+          <i data-lucide="bell" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span id="headerAlertBadge" class="hidden px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-4">0</span>
+        </button>
+
         <button id="headerGoogleBtn" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition">
           <i data-lucide="user-circle" class="w-3.5 h-3.5 text-amber-400"></i>
           <span id="headerGoogleLabel" class="hidden sm:inline">Đăng nhập Google</span>
@@ -228,6 +252,13 @@
               <option value="views">Tổng lượt xem</option>
             </select>
 
+            <select id="filterFormatSelect" aria-label="Định dạng video"
+              class="px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-200 focus:border-blue-500 focus:outline-none">
+              <option value="ALL">Mọi định dạng</option>
+              <option value="long">Video dài (&gt; 60s)</option>
+              <option value="shorts">Shorts (≤ 60s)</option>
+            </select>
+
             <div class="inline-flex rounded-md bg-[var(--bg-input)] border border-[var(--border-subtle)] p-0.5">
               <button id="modeGridBtn" class="px-2.5 py-1.5 rounded text-xs font-medium bg-[var(--bg-elevated)] text-white flex items-center gap-1" title="Xem dạng lưới ảnh bìa">
                 <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i> Lưới ảnh
@@ -242,6 +273,20 @@
               <span>Tải Excel (CSV)</span>
             </button>
           </div>
+        </div>
+
+        <!-- Top Công Thức Tiêu Đề Đang Thắng (1of10 style) -->
+        <div id="titleFormulasPanel" class="hidden panel p-3.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+              Top Công Thức Tiêu Đề Đang Thắng (Outlier)
+            </div>
+            <button id="togglePackagingLogBtn" type="button" class="text-[11px] px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-slate-300 transition">
+              Lịch sử đổi tiêu đề/ảnh đối thủ
+            </button>
+          </div>
+          <div id="titleFormulasStrip" class="flex flex-wrap gap-2"></div>
         </div>
 
         <div id="outliersEmptyState" class="hidden panel p-12 text-center">
@@ -464,9 +509,13 @@
 
           <form id="generateIdeasForm" class="grid grid-cols-1 lg:grid-cols-12 gap-3">
             <div class="lg:col-span-5">
-              <label for="ideaFocusInput" class="block text-xs font-medium text-slate-400 mb-1">Định hướng chủ đề hoặc phong cách kênh (Tùy chọn)</label>
+              <div class="flex items-center justify-between mb-1">
+                <label for="ideaFocusInput" class="block text-xs font-medium text-slate-400">Định hướng chủ đề hoặc phong cách kênh (Tùy chọn)</label>
+                <button id="checkIdeaDuplicateBtn" type="button" class="text-[11px] text-cyan-400 hover:text-cyan-300 underline">Kiểm tra trùng video cũ</button>
+              </div>
               <input id="ideaFocusInput" type="text" placeholder="VD: Khoa học vũ trụ dễ hiểu, giải mã bí ẩn hố đen, nghịch lý thời gian..."
                 class="w-full px-3.5 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] focus:border-blue-500 focus:outline-none text-sm text-slate-100 placeholder-slate-400" />
+              <div id="ideaDuplicateResult" class="hidden mt-1.5 text-[11px] px-2.5 py-1.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-200"></div>
             </div>
 
             <div class="lg:col-span-3">
@@ -484,6 +533,7 @@
                 <option value="Tiếng Việt">Tiếng Việt</option>
                 <option value="Song ngữ Anh - Việt">Song ngữ Anh - Việt</option>
                 <option value="English">Tiếng Anh</option>
+                <option value="Tiếng Nhật">Tiếng Nhật (日本語)</option>
               </select>
             </div>
 
@@ -501,16 +551,35 @@
               Ý tưởng mới (<span id="ideaCountNew">0</span>)
             </button>
             <button type="button" data-idea-tab="saved" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-elevated)] text-slate-300 hover:text-white border border-transparent">
-              Đã lưu làm video (<span id="ideaCountSaved">0</span>)
+              Đã lưu (<span id="ideaCountSaved">0</span>)
+            </button>
+            <button type="button" data-idea-tab="scripting" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-elevated)] text-cyan-300 hover:text-white border border-transparent">
+              Đang viết (<span id="ideaCountScripting">0</span>)
+            </button>
+            <button type="button" data-idea-tab="editing" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-elevated)] text-amber-300 hover:text-white border border-transparent">
+              Đang dựng (<span id="ideaCountEditing">0</span>)
+            </button>
+            <button type="button" data-idea-tab="published" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-elevated)] text-emerald-300 hover:text-white border border-transparent">
+              Đã đăng (<span id="ideaCountPublished">0</span>)
             </button>
             <button type="button" data-idea-tab="dismissed" class="idea-tab-btn px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-elevated)] text-slate-400 hover:text-white border border-transparent">
               Đã bỏ qua (<span id="ideaCountDismissed">0</span>)
             </button>
 
-            <button id="exportIdeasMdBtn" type="button" class="ml-auto px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-emerald-300 flex items-center gap-1.5 transition">
-              <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
-              <span>Tải tệp ý tưởng (.md)</span>
-            </button>
+            <div class="ml-auto flex flex-wrap items-center gap-2">
+              <button id="openNicheProfileBtn" type="button" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-blue-300 flex items-center gap-1.5 transition">
+                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                <span>Cấu hình ngách</span>
+              </button>
+              <button id="exportIdeasCsvBtn" type="button" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-cyan-300 flex items-center gap-1.5 transition">
+                <i data-lucide="table" class="w-3.5 h-3.5"></i>
+                <span>Xuất CSV</span>
+              </button>
+              <button id="exportIdeasMdBtn" type="button" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs font-medium text-emerald-300 flex items-center gap-1.5 transition">
+                <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+                <span>Tải .md</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1904,9 +1973,176 @@
     </div>
   </div>
 
+  <!-- Hộp thoại Cảnh Báo Video Đột Phá -->
+  <div id="alertsModal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="panel w-full max-w-2xl p-5 space-y-4 border border-[var(--border-input)] max-h-[88vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-100 flex items-center gap-2">
+            <i data-lucide="bell-ring" class="w-4 h-4 text-amber-400"></i>
+            Cảnh Báo Video Đột Phá
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Tự động phát hiện khi đối thủ có video vượt ngưỡng Outlier bạn đặt.</p>
+        </div>
+        <button id="closeAlertsModalBtn" type="button" class="text-slate-400 hover:text-white text-sm px-2 py-1">✕</button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="scanAlertsNowBtn" type="button" class="px-3 py-1.5 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white">Quét cảnh báo ngay</button>
+        <button id="markAllAlertsReadBtn" type="button" class="px-3 py-1.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-xs text-slate-200 border border-[var(--border-subtle)]">Đánh dấu đã đọc tất cả</button>
+      </div>
+
+      <div id="alertsListContainer" class="space-y-2 max-h-64 overflow-y-auto"></div>
+
+      <div class="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-300">Cài đặt ngưỡng & Webhook (Discord / Telegram)</div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label for="alertMinOutlierInput" class="block text-xs text-slate-400 mb-1">Ngưỡng Outlier (x)</label>
+            <input id="alertMinOutlierInput" type="number" step="0.5" min="1.5" value="3.0"
+              class="w-full px-3 py-1.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100" />
+          </div>
+          <div>
+            <label for="alertWebhookTypeSelect" class="block text-xs text-slate-400 mb-1">Kênh nhận</label>
+            <select id="alertWebhookTypeSelect" class="w-full px-3 py-1.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100">
+              <option value="discord">Discord Webhook</option>
+              <option value="telegram">Telegram Bot API</option>
+            </select>
+          </div>
+          <div>
+            <label for="alertTelegramChatIdInput" class="block text-xs text-slate-400 mb-1">Telegram Chat ID</label>
+            <input id="alertTelegramChatIdInput" type="text" placeholder="(chỉ khi dùng Telegram)"
+              class="w-full px-3 py-1.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100" />
+          </div>
+        </div>
+        <div>
+          <label for="alertWebhookUrlInput" class="block text-xs text-slate-400 mb-1">Webhook URL (tùy chọn)</label>
+          <input id="alertWebhookUrlInput" type="url" placeholder="https://discord.com/api/webhooks/... hoặc https://api.telegram.org/bot.../sendMessage"
+            class="w-full px-3 py-1.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-xs text-slate-100" />
+        </div>
+        <div class="flex items-center justify-between">
+          <label class="flex items-center gap-2 text-xs text-slate-300">
+            <input id="alertEnabledCheckbox" type="checkbox" checked />
+            Bật tự động ghi cảnh báo sau mỗi lần quét
+          </label>
+          <button id="saveAlertSettingsBtn" type="button" class="px-3.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Lưu cài đặt cảnh báo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại Cấu Hình Mặc Định Theo Từng Ngách -->
+  <div id="nicheProfileModal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="panel w-full max-w-lg p-5 space-y-4 border border-[var(--border-input)]">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-100">Cấu Hình Mặc Định Theo Ngách</h3>
+          <p id="nicheProfileSubtitle" class="text-xs text-slate-400 mt-0.5">Tự động điền ngôn ngữ & định hướng khi bạn tạo ý tưởng.</p>
+        </div>
+        <button id="closeNicheProfileModalBtn" type="button" class="text-slate-400 hover:text-white text-sm px-2 py-1">✕</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="npDefaultLangSelect" class="block text-xs text-slate-400 mb-1">Ngôn ngữ tiêu đề mặc định</label>
+          <select id="npDefaultLangSelect" class="w-full px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-100">
+            <option value="Tiếng Việt">Tiếng Việt</option>
+            <option value="Song ngữ Anh - Việt">Song ngữ Anh - Việt</option>
+            <option value="English">Tiếng Anh</option>
+            <option value="Tiếng Nhật">Tiếng Nhật (日本語)</option>
+          </select>
+        </div>
+        <div>
+          <label for="npToneStyleInput" class="block text-xs text-slate-400 mb-1">Giọng văn & Phong cách kênh</label>
+          <input id="npToneStyleInput" type="text" placeholder="VD: Kể chuyện kịch tính, dễ hiểu, súc tích..."
+            class="w-full px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-100" />
+        </div>
+        <div>
+          <label for="npAudienceInput" class="block text-xs text-slate-400 mb-1">Đối tượng khán giả mục tiêu</label>
+          <input id="npAudienceInput" type="text" placeholder="VD: Nam/nữ 18–35 tuổi thích lịch sử Nhật Bản, khoa học..."
+            class="w-full px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-100" />
+        </div>
+        <div>
+          <label for="npForbiddenWordsInput" class="block text-xs text-slate-400 mb-1">Từ cấm / Lưu ý tránh dùng</label>
+          <input id="npForbiddenWordsInput" type="text" placeholder="VD: giật gân quá mức, clickbait sai sự thật..."
+            class="w-full px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-100" />
+        </div>
+        <div>
+          <label for="npNotesInput" class="block text-xs text-slate-400 mb-1">Ghi chú định hướng mặc định</label>
+          <textarea id="npNotesInput" rows="2" placeholder="VD: Tập trung vào so sánh trước-sau và câu hỏi mở đầu gây tò mò..."
+            class="w-full px-3 py-2 rounded-md bg-[var(--bg-input)] border border-[var(--border-input)] text-sm text-slate-100"></textarea>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="cancelNicheProfileBtn" type="button" class="px-4 py-2 rounded-md bg-[var(--bg-elevated)] text-xs text-slate-300 hover:text-white">Đóng</button>
+        <button id="saveNicheProfileBtn" type="button" class="px-4 py-2 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white">Lưu cấu hình ngách</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại Tìm Kiếm Nhanh (Ctrl+K) -->
+  <div id="commandPaletteModal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-start justify-center pt-20 p-4">
+    <div class="panel w-full max-w-xl border border-[var(--border-input)] overflow-hidden shadow-2xl">
+      <div class="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-input)]">
+        <i data-lucide="search" class="w-4 h-4 text-blue-400 shrink-0"></i>
+        <input id="commandPaletteInput" type="text" placeholder="Gõ tên tab, kênh đối thủ hoặc lệnh nhanh..."
+          class="w-full bg-transparent text-sm text-slate-100 placeholder-slate-400 focus:outline-none" />
+        <kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px] text-slate-400 shrink-0">Esc</kbd>
+      </div>
+      <div id="commandPaletteResults" class="max-h-80 overflow-y-auto p-2 space-y-1"></div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại Lịch Sử Đổi Tiêu Đề & Thumbnail (ViewStats style) -->
+  <div id="packagingChangesModal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="panel w-full max-w-2xl p-5 space-y-4 border border-[var(--border-input)] max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-100">Lịch Sử Đổi Tiêu Đề & Ảnh Bìa Đối Thủ</h3>
+          <p class="text-xs text-slate-400 mt-0.5">Tự động ghi lại mỗi khi đối thủ thay đổi tiêu đề hoặc thumbnail giữa các lần quét.</p>
+        </div>
+        <button id="closePackagingModalBtn" type="button" class="text-slate-400 hover:text-white text-sm px-2 py-1">✕</button>
+      </div>
+      <div id="packagingChangesList" class="space-y-2.5"></div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại AI Coach Chat (vidIQ style) -->
+  <div id="aiCoachModal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="panel w-full max-w-2xl h-[80vh] flex flex-col border border-[var(--border-input)] overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-input)]">
+        <div>
+          <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+            <i data-lucide="sparkles" class="w-4 h-4 text-cyan-400"></i>
+            AI Coach — Trợ Lý Chiến Lược Theo Kênh Của Bạn
+          </h3>
+          <p class="text-[11px] text-slate-400">Tự đọc dữ liệu kênh, video top & đối thủ đột phá hiện tại để tư vấn.</p>
+        </div>
+        <button id="closeAiCoachModalBtn" type="button" class="text-slate-400 hover:text-white text-sm px-2 py-1">✕</button>
+      </div>
+
+      <div id="aiCoachMessages" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
+        <div class="p-3 rounded-lg bg-[var(--bg-elevated)] text-slate-200 text-xs leading-relaxed">
+          Chào bạn! Mình đã nắm sẵn số liệu kênh và các video đột phá của đối thủ. Bạn muốn hỏi gì hôm nay?
+        </div>
+      </div>
+
+      <div class="px-4 py-2 border-t border-[var(--border-subtle)] flex flex-wrap gap-1.5 bg-[var(--bg-surface)]">
+        <button type="button" data-coach-prompt="Tuần này tôi nên làm chủ đề nào dựa trên top video đột phá đối thủ?" class="text-[11px] px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-slate-300 border border-[var(--border-subtle)]">Tuần này nên làm gì?</button>
+        <button type="button" data-coach-prompt="Phân tích nhanh điểm mạnh/yếu của top video trên kênh tôi." class="text-[11px] px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-slate-300 border border-[var(--border-subtle)]">Soi kênh của tôi</button>
+        <button type="button" data-coach-prompt="Đề xuất 3 tiêu đề mới giàu Curiosity Gap dựa trên công thức đang thắng." class="text-[11px] px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-slate-300 border border-[var(--border-subtle)]">Gợi ý 3 tiêu đề viral</button>
+      </div>
+
+      <form id="aiCoachForm" class="p-3 border-t border-[var(--border-subtle)] flex gap-2 bg-[var(--bg-input)]">
+        <input id="aiCoachInput" type="text" placeholder="Hỏi AI Coach về kênh, đối thủ, tiêu đề..."
+          class="flex-1 px-3 py-2 rounded-md bg-[var(--bg-surface)] border border-[var(--border-input)] text-sm text-slate-100 focus:outline-none focus:border-blue-500" />
+        <button id="aiCoachSendBtn" type="submit" class="px-4 py-2 rounded-md bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-xs font-semibold text-white">Gửi</button>
+      </form>
+    </div>
+  </div>
+
   <!-- Khung thông báo góc phải -->
   <div id="toastContainer" role="status" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
 
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

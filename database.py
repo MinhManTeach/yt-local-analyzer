@@ -12,6 +12,7 @@ def get_connection():
     conn = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=5000;")
     return conn
 
 
@@ -238,11 +239,60 @@ def init_db():
 
     cur.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_video ON view_snapshots(video_id, scraped_at)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_trend_points_kw ON keyword_trend_points(keyword_norm, scanned_at)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_videos_channel ON videos(channel_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_daily_ideas_status ON daily_ideas(status, created_at)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_my_videos_channel ON my_channel_videos(channel_id)")
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS niche_profiles (
+            niche_id TEXT PRIMARY KEY,
+            default_lang TEXT NOT NULL DEFAULT 'Tiếng Việt',
+            tone_style TEXT DEFAULT '',
+            audience TEXT DEFAULT '',
+            forbidden_words TEXT DEFAULT '',
+            notes TEXT DEFAULT '',
+            updated_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS outlier_alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            video_id TEXT NOT NULL UNIQUE,
+            channel_id TEXT NOT NULL,
+            channel_name TEXT NOT NULL,
+            title TEXT NOT NULL,
+            url TEXT NOT NULL,
+            outlier_score REAL NOT NULL,
+            views INTEGER NOT NULL DEFAULT 0,
+            vph REAL NOT NULL DEFAULT 0,
+            is_read INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_outlier_alerts_read ON outlier_alerts(is_read, created_at)")
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS video_packaging_changes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            video_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            channel_name TEXT NOT NULL DEFAULT '',
+            field_type TEXT NOT NULL,
+            old_value TEXT NOT NULL,
+            new_value TEXT NOT NULL,
+            views_at_change INTEGER NOT NULL DEFAULT 0,
+            detected_at TEXT NOT NULL
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_pkg_changes_detected ON video_packaging_changes(detected_at DESC)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_pkg_changes_video ON video_packaging_changes(video_id)")
 
     cur.execute("PRAGMA table_info(channels)")
     ch_cols = {r["name"] for r in cur.fetchall()}
     if "owner_my_channel_id" not in ch_cols:
         cur.execute("ALTER TABLE channels ADD COLUMN owner_my_channel_id TEXT")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_channels_owner ON channels(owner_my_channel_id)")
 
     conn.commit()
     conn.close()
@@ -279,7 +329,31 @@ def save_scraped_videos(channel_id: str, videos_data: List[Dict]):
     cur = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
 
+    cur.execute("SELECT channel_name FROM channels WHERE channel_id = ?", (channel_id,))
+    ch_row = cur.fetchone()
+    ch_name = ch_row["channel_name"] if ch_row else ""
+
     for v in videos_data:
+        cur.execute("SELECT title, thumbnail FROM videos WHERE video_id = ?", (v["video_id"],))
+        existing = cur.fetchone()
+        new_title = (v.get("title") or "").strip()
+        new_thumb = (v.get("thumbnail") or "").strip()
+        if existing:
+            old_title = (existing["title"] or "").strip()
+            old_thumb = (existing["thumbnail"] or "").strip()
+            if old_title and new_title and old_title != new_title:
+                cur.execute("""
+                    INSERT INTO video_packaging_changes
+                    (video_id, channel_id, channel_name, field_type, old_value, new_value, views_at_change, detected_at)
+                    VALUES (?, ?, ?, 'title', ?, ?, ?, ?)
+                """, (v["video_id"], channel_id, ch_name, old_title, new_title, int(v.get("view_count") or 0), now))
+            if old_thumb and new_thumb and old_thumb != new_thumb:
+                cur.execute("""
+                    INSERT INTO video_packaging_changes
+                    (video_id, channel_id, channel_name, field_type, old_value, new_value, views_at_change, detected_at)
+                    VALUES (?, ?, ?, 'thumbnail', ?, ?, ?, ?)
+                """, (v["video_id"], channel_id, ch_name, old_thumb, new_thumb, int(v.get("view_count") or 0), now))
+
         cur.execute("""
             INSERT INTO videos (video_id, channel_id, title, upload_date, duration, url, thumbnail)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -3372,3 +3446,197 @@ def get_voice_profile(channel_id: Optional[str] = None) -> Dict:
         "signature_phrases": "",
         "no_claim_rules": "",
     }
+
+
+# ─── Cấu Hình Mặc Định Theo Từng Ngách (Niche Profiles) ──────────────────────
+
+def upsert_niche_profile(
+    niche_id: str,
+    default_lang: str = "Tiếng Việt",
+    tone_style: str = "",
+    audience: str = "",
+    forbidden_words: str = "",
+    notes: str = "",
+) -> Dict:
+    nid = (niche_id or "").strip() or "ALL"
+    now = datetime.now(timezone.utc).isoformat()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO niche_profiles (niche_id, default_lang, tone_style, audience, forbidden_words, notes, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(niche_id) DO UPDATE SET
+            default_lang = excluded.default_lang,
+            tone_style = excluded.tone_style,
+            audience = excluded.audience,
+            forbidden_words = excluded.forbidden_words,
+            notes = excluded.notes,
+            updated_at = excluded.updated_at
+    """, (nid, (default_lang or "Tiếng Việt").strip(), tone_style.strip(), audience.strip(), forbidden_words.strip(), notes.strip(), now))
+    conn.commit()
+    conn.close()
+    return get_niche_profile(nid)
+
+
+def get_niche_profile(niche_id: Optional[str] = None) -> Dict:
+    nid = (niche_id or "").strip() or "ALL"
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM niche_profiles WHERE niche_id = ?", (nid,))
+    row = cur.fetchone()
+    conn.close()
+    if row:
+        return dict(row)
+    return {
+        "niche_id": nid,
+        "default_lang": "Tiếng Việt",
+        "tone_style": "",
+        "audience": "",
+        "forbidden_words": "",
+        "notes": "",
+        "updated_at": "",
+    }
+
+
+def get_all_niche_profiles() -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM niche_profiles ORDER BY updated_at DESC")
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+# ─── Cảnh Báo Video Đột Phá (Outlier Alerts) ──────────────────────────────────
+
+def record_outlier_alert(
+    video_id: str,
+    channel_id: str,
+    channel_name: str,
+    title: str,
+    url: str,
+    outlier_score: float,
+    views: int,
+    vph: float = 0.0,
+) -> bool:
+    """Lưu cảnh báo mới nếu video chưa từng được cảnh báo. Trả True nếu là cảnh báo mới."""
+    now = datetime.now(timezone.utc).isoformat()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT OR IGNORE INTO outlier_alerts
+        (video_id, channel_id, channel_name, title, url, outlier_score, views, vph, is_read, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+    """, (video_id, channel_id, channel_name, title, url, float(outlier_score), int(views), float(vph), now))
+    inserted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return inserted
+
+
+def get_outlier_alerts(unread_only: bool = False, limit: int = 50) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    if unread_only:
+        cur.execute(
+            "SELECT * FROM outlier_alerts WHERE is_read = 0 ORDER BY created_at DESC LIMIT ?",
+            (int(limit),),
+        )
+    else:
+        cur.execute(
+            "SELECT * FROM outlier_alerts ORDER BY is_read ASC, created_at DESC LIMIT ?",
+            (int(limit),),
+        )
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows
+
+
+def count_unread_outlier_alerts() -> int:
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) FROM outlier_alerts WHERE is_read = 0")
+    cnt = int(cur.fetchone()[0])
+    conn.close()
+    return cnt
+
+
+def mark_outlier_alert_read(alert_id: int):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE outlier_alerts SET is_read = 1 WHERE id = ?", (int(alert_id),))
+    conn.commit()
+    conn.close()
+
+
+def mark_all_outlier_alerts_read():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE outlier_alerts SET is_read = 1 WHERE is_read = 0")
+    conn.commit()
+    conn.close()
+
+
+def get_alert_settings() -> Dict:
+    raw_thr = get_app_setting("alert_min_outlier")
+    try:
+        min_outlier = max(1.5, float(raw_thr)) if raw_thr else 3.0
+    except Exception:
+        min_outlier = 3.0
+    return {
+        "min_outlier": min_outlier,
+        "webhook_url": (get_app_setting("alert_webhook_url") or "").strip(),
+        "webhook_type": (get_app_setting("alert_webhook_type") or "discord").strip().lower(),
+        "telegram_chat_id": (get_app_setting("alert_telegram_chat_id") or "").strip(),
+        "enabled": (get_app_setting("alert_enabled") or "1").strip() != "0",
+    }
+
+
+def save_alert_settings(
+    min_outlier: float = 3.0,
+    webhook_url: str = "",
+    webhook_type: str = "discord",
+    telegram_chat_id: str = "",
+    enabled: bool = True,
+) -> Dict:
+    set_app_setting("alert_min_outlier", str(max(1.5, float(min_outlier))))
+    set_app_setting("alert_webhook_url", (webhook_url or "").strip())
+    wt = (webhook_type or "discord").strip().lower()
+    if wt not in {"discord", "telegram"}:
+        wt = "discord"
+    set_app_setting("alert_webhook_type", wt)
+    set_app_setting("alert_telegram_chat_id", (telegram_chat_id or "").strip())
+    set_app_setting("alert_enabled", "1" if enabled else "0")
+    return get_alert_settings()
+
+
+# ─── Lịch Sử Đổi Tiêu Đề & Thumbnail (ViewStats style) ───────────────────────
+
+def get_packaging_changes(
+    limit: int = 50,
+    channel_id: Optional[str] = None,
+    video_id: Optional[str] = None,
+) -> List[Dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    clauses = []
+    params: List = []
+    if channel_id and channel_id != "ALL":
+        clauses.append("p.channel_id = ?")
+        params.append(channel_id)
+    if video_id:
+        clauses.append("p.video_id = ?")
+        params.append(video_id)
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    params.append(int(limit))
+    cur.execute(f"""
+        SELECT p.*, v.url AS video_url, v.title AS current_title
+        FROM video_packaging_changes p
+        LEFT JOIN videos v ON v.video_id = p.video_id
+        {where_sql}
+        ORDER BY p.detected_at DESC
+        LIMIT ?
+    """, params)
+    rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return rows

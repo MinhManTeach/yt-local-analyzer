@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 import os
 import secrets
@@ -8,7 +10,8 @@ from contextlib import asynccontextmanager
 from typing import Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -37,6 +40,14 @@ app = FastAPI(
     title="vidIQ Local Studio — YouTube Outlier, VPH & Keyword Inspector",
     version="2.0.0",
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
 )
 
 @app.middleware("http")
@@ -271,14 +282,19 @@ def get_overview(
     sort_by: str = Query("outlier"),  # "outlier" | "vph" | "views"
     search: str = Query(""),
     owner_my_channel_id: str = Query("ALL"),
+    format_type: str = Query("ALL"),  # "ALL" | "long" | "shorts"
 ):
     channels = db.get_all_channels(owner_my_channel_id=owner_my_channel_id)
+    all_channels = channels if (not owner_my_channel_id or owner_my_channel_id == "ALL") else db.get_all_channels()
     raw_videos = db.get_videos_with_snapshots(channel_id, owner_my_channel_id=owner_my_channel_id)
-    df = analytics.build_analytics_dataframe(raw_videos)
+    df = analytics.build_analytics_dataframe(raw_videos, format_type=format_type)
+    unread_alerts = db.count_unread_outlier_alerts()
 
     if df.empty:
         return {
             "channels": channels,
+            "all_channels": all_channels,
+            "unread_alerts": unread_alerts,
             "metrics": {
                 "total_videos": 0,
                 "max_outlier": 0.0,
@@ -329,6 +345,8 @@ def get_overview(
 
     return {
         "channels": channels,
+        "all_channels": all_channels,
+        "unread_alerts": unread_alerts,
         "metrics": metrics,
         "videos": videos_list,
         "top_keywords": top_keywords,
@@ -754,7 +772,8 @@ def generate_new_daily_ideas(req: GenerateIdeasRequest):
 @app.patch("/api/ideas/{idea_id}/status")
 def change_daily_idea_status(idea_id: int, req: UpdateIdeaStatusRequest):
     st_val = req.status.strip().lower()
-    if st_val not in {"new", "saved", "dismissed"}:
+    allowed = {"new", "saved", "scripting", "editing", "published", "dismissed"}
+    if st_val not in allowed:
         raise HTTPException(status_code=400, detail="Trạng thái không hợp lệ.")
     db.update_daily_idea_status(idea_id, st_val)
     return {"ok": True}
@@ -1755,6 +1774,316 @@ def auto_infer_voice_profile_endpoint(req: AutoInferVoiceRequest):
         return {"ok": True, "channel_id": my_channel["channel_id"], "profile": inferred}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Lỗi khi tự học giọng điệu kênh: {exc}") from exc
+
+
+# ─── Xuất Báo Cáo CSV / Markdown ─────────────────────────────────────────────
+
+@app.get("/api/overview/export")
+def export_overview_csv(
+    channel_id: str = Query("ALL"),
+    min_outlier: float = Query(0.0, ge=0.0),
+    sort_by: str = Query("outlier"),
+    search: str = Query(""),
+    owner_my_channel_id: str = Query("ALL"),
+    format_type: str = Query("ALL"),
+):
+    raw_videos = db.get_videos_with_snapshots(channel_id, owner_my_channel_id=owner_my_channel_id)
+    df = analytics.build_analytics_dataframe(raw_videos, format_type=format_type)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Outlier Score", "Tiêu đề", "Kênh", "Định dạng", "Views", "Median Kênh", "VPH", "Thời lượng (giây)", "URL", "Cập nhật"])
+    if not df.empty:
+        filtered = df[df["outlier_score"] >= min_outlier].copy()
+        if search.strip():
+            q = search.strip().lower()
+            filtered = filtered[
+                filtered["title"].str.lower().str.contains(q, na=False)
+                | filtered["channel_name"].str.lower().str.contains(q, na=False)
+            ]
+        if sort_by == "vph":
+            filtered = filtered.sort_values(by=["vph", "outlier_score"], ascending=False)
+        elif sort_by == "views":
+            filtered = filtered.sort_values(by="views", ascending=False)
+        else:
+            filtered = filtered.sort_values(by="outlier_score", ascending=False)
+        for _, r in filtered.iterrows():
+            writer.writerow([
+                r["outlier_score"],
+                r["title"],
+                r["channel_name"],
+                "Shorts" if r.get("is_short") else "Long-form",
+                int(r["views"]),
+                int(r["channel_median"]),
+                r["vph"],
+                r.get("duration_sec") or "",
+                r["url"],
+                r["last_scraped"],
+            ])
+    csv_bytes = ("\ufeff" + buf.getvalue()).encode("utf-8")
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="yt_outliers_export.csv"'},
+    )
+
+
+@app.get("/api/ideas/export")
+def export_ideas(
+    format: str = Query("md"),
+    status: str = Query("ALL"),
+):
+    st = None if not status or status.upper() == "ALL" else status.strip().lower()
+    ideas = db.get_daily_ideas(status=st, limit=300)
+    fmt = (format or "md").strip().lower()
+    if fmt == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["ID", "Trạng thái", "Điểm", "Dự đoán", "Tiêu đề", "Góc mở đầu", "Ý tưởng Thumbnail", "Lấy cảm hứng từ", "Tags SEO", "Ngày tạo"])
+        for it in ideas:
+            writer.writerow([
+                it.get("id"),
+                it.get("status"),
+                it.get("score"),
+                it.get("prediction"),
+                it.get("title"),
+                it.get("hook_angle") or "",
+                it.get("thumbnail_concept") or "",
+                it.get("inspired_by") or "",
+                it.get("seo_tags") or "",
+                (it.get("created_at") or "")[:16].replace("T", " "),
+            ])
+        csv_bytes = ("\ufeff" + buf.getvalue()).encode("utf-8")
+        return Response(
+            content=csv_bytes,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="yt_daily_ideas.csv"'},
+        )
+
+    lines = ["# Danh sách Ý tưởng & Kịch bản YouTube", ""]
+    for idx, it in enumerate(ideas, start=1):
+        lines.append(f"## {idx}. {it.get('title')}")
+        lines.append(f"- **Trạng thái:** `{it.get('status')}` | **Điểm tiềm năng:** {it.get('score')}/100 ({it.get('prediction')})")
+        if it.get("hook_angle"):
+            lines.append(f"- **Góc mở đầu (Hook):** {it.get('hook_angle')}")
+        if it.get("thumbnail_concept"):
+            lines.append(f"- **Ý tưởng Thumbnail:** {it.get('thumbnail_concept')}")
+        if it.get("inspired_by"):
+            lines.append(f"- **Nguồn cảm hứng:** {it.get('inspired_by')}")
+        if it.get("seo_tags"):
+            lines.append(f"- **SEO Tags:** {it.get('seo_tags')}")
+        if it.get("blueprint_md"):
+            lines.append("")
+            lines.append("### Kịch bản chi tiết")
+            lines.append(it.get("blueprint_md"))
+        lines.append("")
+    md_bytes = "\n".join(lines).encode("utf-8")
+    return Response(
+        content=md_bytes,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="yt_daily_ideas.md"'},
+    )
+
+
+# ─── Cấu Hình Mặc Định Theo Từng Ngách (Niche Profiles) ──────────────────────
+
+class NicheProfileRequest(BaseModel):
+    default_lang: str = "Tiếng Việt"
+    tone_style: str = ""
+    audience: str = ""
+    forbidden_words: str = ""
+    notes: str = ""
+
+
+@app.get("/api/niche-profiles")
+def list_niche_profiles():
+    return {"profiles": db.get_all_niche_profiles()}
+
+
+@app.get("/api/niche-profiles/{niche_id}")
+def read_niche_profile(niche_id: str):
+    return {"profile": db.get_niche_profile(niche_id)}
+
+
+@app.put("/api/niche-profiles/{niche_id}")
+def save_niche_profile_endpoint(niche_id: str, req: NicheProfileRequest):
+    profile = db.upsert_niche_profile(
+        niche_id=niche_id,
+        default_lang=req.default_lang,
+        tone_style=req.tone_style,
+        audience=req.audience,
+        forbidden_words=req.forbidden_words,
+        notes=req.notes,
+    )
+    return {"ok": True, "profile": profile}
+
+
+# ─── Cảnh Báo Video Đột Phá (Outlier Alerts) ──────────────────────────────────
+
+class AlertSettingsRequest(BaseModel):
+    min_outlier: float = 3.0
+    webhook_url: str = ""
+    webhook_type: str = "discord"
+    telegram_chat_id: str = ""
+    enabled: bool = True
+
+
+@app.get("/api/alerts")
+def list_outlier_alerts(unread_only: bool = Query(False), limit: int = Query(50)):
+    return {
+        "alerts": db.get_outlier_alerts(unread_only=unread_only, limit=limit),
+        "unread_count": db.count_unread_outlier_alerts(),
+    }
+
+
+@app.post("/api/alerts/scan")
+def trigger_outlier_alert_scan():
+    new_count = scheduler.check_and_record_outlier_alerts()
+    return {
+        "ok": True,
+        "new_alerts": new_count,
+        "unread_count": db.count_unread_outlier_alerts(),
+        "alerts": db.get_outlier_alerts(limit=50),
+    }
+
+
+@app.post("/api/alerts/read-all")
+def read_all_alerts():
+    db.mark_all_outlier_alerts_read()
+    return {"ok": True, "unread_count": 0}
+
+
+@app.patch("/api/alerts/{alert_id}/read")
+def read_single_alert(alert_id: int):
+    db.mark_outlier_alert_read(alert_id)
+    return {"ok": True, "unread_count": db.count_unread_outlier_alerts()}
+
+
+@app.get("/api/alerts/settings")
+def read_alert_settings():
+    return {"settings": db.get_alert_settings()}
+
+
+@app.put("/api/alerts/settings")
+def update_alert_settings(req: AlertSettingsRequest):
+    saved = db.save_alert_settings(
+        min_outlier=req.min_outlier,
+        webhook_url=req.webhook_url,
+        webhook_type=req.webhook_type,
+        telegram_chat_id=req.telegram_chat_id,
+        enabled=req.enabled,
+    )
+    return {"ok": True, "settings": saved}
+
+
+# ─── Lịch Sử Đổi Tiêu Đề & Thumbnail (ViewStats style) ───────────────────────
+
+@app.get("/api/packaging-changes")
+def list_packaging_changes(
+    limit: int = Query(50, ge=1, le=200),
+    channel_id: str = Query("ALL"),
+):
+    return {"changes": db.get_packaging_changes(limit=limit, channel_id=channel_id)}
+
+
+@app.get("/api/videos/{video_id}/packaging-changes")
+def list_video_packaging_changes(video_id: str):
+    return {"changes": db.get_packaging_changes(limit=50, video_id=video_id)}
+
+
+# ─── Công Thức Tiêu Đề Đang Thắng (1of10 style) ───────────────────────────────
+
+@app.get("/api/outliers/title-formulas")
+def get_winning_title_formulas(
+    channel_id: str = Query("ALL"),
+    min_outlier: float = Query(1.5, ge=0.0),
+    owner_my_channel_id: str = Query("ALL"),
+    format_type: str = Query("ALL"),
+):
+    raw_videos = db.get_videos_with_snapshots(channel_id, owner_my_channel_id=owner_my_channel_id)
+    df = analytics.build_analytics_dataframe(raw_videos, format_type=format_type)
+    formulas = analytics.extract_winning_title_formulas(df, min_outlier=min_outlier)
+    return {"formulas": formulas}
+
+
+# ─── Kiểm Tra Trùng Lặp Chủ Đề Với Kênh Của Tôi (vidIQ style) ────────────────
+
+@app.get("/api/ideas/check-duplicate")
+def check_duplicate_idea(
+    title: str = Query(..., min_length=2),
+    my_channel_id: str = Query(""),
+):
+    cid = (my_channel_id or "").strip() or (db.get_app_setting("selected_my_channel_id") or "")
+    if not cid:
+        saved = db.get_my_channels()
+        cid = saved[0]["channel_id"] if saved else ""
+    if not cid:
+        return {"matches": [], "channel_id": ""}
+    _, my_videos = db.get_my_channel_videos_for_analytics(cid)
+    matches = analytics.find_duplicate_my_videos(title, my_videos)
+    return {"matches": matches, "channel_id": cid}
+
+
+# ─── AI Coach Chat Theo Ngữ Cảnh Kênh (vidIQ style) ───────────────────────────
+
+class AiCoachRequest(BaseModel):
+    question: str
+    history: List[Dict] = []
+    my_channel_id: str = ""
+    owner_my_channel_id: str = "ALL"
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+
+
+@app.post("/api/ai/coach")
+def ai_coach_chat(req: AiCoachRequest):
+    question = (req.question or "").strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập câu hỏi cho AI Coach.")
+    api_key = _resolve_api_key(req.api_key)
+
+    ctx_parts = []
+    # Ngách / kênh của tôi
+    cid = (req.my_channel_id or "").strip() or (req.owner_my_channel_id if req.owner_my_channel_id not in ("", "ALL") else "")
+    if not cid:
+        saved = db.get_my_channels()
+        if saved:
+            cid = saved[0]["channel_id"]
+    if cid:
+        mc = db.get_my_channel_by_id(cid)
+        if mc:
+            ctx_parts.append(f"Kênh của tôi: {mc.get('title')} (Subs: {mc.get('subscriber_count', 0)}, Views: {mc.get('view_count', 0)})")
+        _, my_vids = db.get_my_channel_videos_for_analytics(cid)
+        if my_vids:
+            top_mine = sorted(my_vids, key=lambda x: int(x.get("view_count") or 0), reverse=True)[:5]
+            ctx_parts.append("Top 5 video của tôi:\n" + "\n".join(
+                f"- {v.get('title')} ({int(v.get('view_count') or 0):,} views)" for v in top_mine
+            ))
+        np = db.get_niche_profile(cid)
+        if np.get("default_lang") or np.get("tone_style"):
+            ctx_parts.append(f"Cấu hình ngách: Ngôn ngữ={np.get('default_lang')}, Giọng văn={np.get('tone_style')}, Khán giả={np.get('audience')}")
+
+    # Top video đột phá đối thủ
+    raw_videos = db.get_videos_with_snapshots("ALL", owner_my_channel_id=req.owner_my_channel_id or "ALL")
+    df = analytics.build_analytics_dataframe(raw_videos)
+    if not df.empty:
+        top_out = df.head(6)
+        ctx_parts.append("Top video đột phá đối thủ gần đây:\n" + "\n".join(
+            f"- [{r['outlier_score']:.2f}x | {int(r['views']):,} views] {r['title']} ({r['channel_name']})"
+            for _, r in top_out.iterrows()
+        ))
+
+    context_summary = "\n\n".join(ctx_parts) if ctx_parts else "Chưa có nhiều dữ liệu kênh; hãy trả lời theo chiến lược YouTube tổng quát."
+    try:
+        answer = ai_analyzer.chat_ai_coach(
+            api_key=api_key,
+            question=question,
+            context_summary=context_summary,
+            history=req.history,
+            model_name=req.model_name,
+        )
+        return {"ok": True, "answer": answer}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi AI Coach: {exc}") from exc
 
 
 if __name__ == "__main__":

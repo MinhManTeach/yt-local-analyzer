@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body {
+      width: 320px;
+      margin: 0;
+      padding: 14px;
+      background: #0f1116;
+      color: #f1f5f9;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+    }
+    h1 { font-size: 14px; margin: 0 0 6px; color: #60a5fa; }
+    .muted { color: #94a3b8; font-size: 11px; margin-bottom: 10px; }
+    .card {
+      background: #181b22;
+      border: 1px solid #2a2f3b;
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .url { word-break: break-all; font-size: 11px; color: #cbd5e1; margin-top: 4px; }
+    button {
+      width: 100%;
+      padding: 8px 10px;
+      border: none;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .btn-primary { background: #2f62f0; color: #fff; }
+    .btn-secondary { background: #232732; color: #e2e8f0; border: 1px solid #3a4150; }
+    .status { font-size: 11px; margin-top: 8px; color: #10b981; min-height: 16px; }
+    .err { color: #fb7185; }
+  </style>
+</head>
+<body>
+  <h1>Trạm Phân Tích YT (Local)</h1>
+  <div id="serverStatus" class="muted">Đang kiểm tra kết nối localhost:8001...</div>
+
+  <div class="card">
+    <div id="pageTitle" style="font-weight:600;">Trang hiện tại</div>
+    <div id="pageUrl" class="url"></div>
+  </div>
+
+  <button id="addChannelBtn" class="btn-primary">+ Thêm kênh này vào danh sách đối thủ</button>
+  <button id="checkDupBtn" class="btn-secondary">Kiểm tra trùng chủ đề với kênh tôi</button>
+  <button id="openAppBtn" class="btn-secondary">Mở Trạm Phân Tích (localhost:8001)</button>
+
+  <div id="statusMsg" class="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

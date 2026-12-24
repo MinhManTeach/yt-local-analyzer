@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Trạm Phân Tích YT — Local Helper",
+  "version": "1.0.0",
+  "description": "Kết nối trực tiếp YouTube với Trạm Phân Tích YouTube chạy local (http://localhost:8001).",
+  "permissions": ["activeTab", "tabs"],
+  "host_permissions": ["http://localhost:8001/*", "https://www.youtube.com/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Trạm Phân Tích YT"
+  }
+}
