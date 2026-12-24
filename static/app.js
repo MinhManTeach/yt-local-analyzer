@@ -199,6 +199,7 @@
     } else if (viewName === "abtest") {
       syncAbCompetitorOptions();
       renderYoutubeHomeSimulator();
+      runLivePackageLint();
     } else if (viewName === "audit") {
       loadChannelAudit();
     } else if (viewName === "my-channel") {
@@ -2593,7 +2594,15 @@
       updateAbPreviewBoxes();
     });
     $("abCompetitorVideoSelect").addEventListener("change", updateAbPreviewBoxes);
-    $("abTitleA").addEventListener("input", renderYoutubeHomeSimulator);
+    $("abTitleA").addEventListener("input", () => {
+      renderYoutubeHomeSimulator();
+      clearTimeout(abLintTimer);
+      abLintTimer = setTimeout(runLivePackageLint, 220);
+    });
+    $("abThumbTextA")?.addEventListener("input", () => {
+      clearTimeout(abLintTimer);
+      abLintTimer = setTimeout(runLivePackageLint, 220);
+    });
     $("abChannelName").addEventListener("input", renderYoutubeHomeSimulator);
     $("abTitleB").addEventListener("input", renderYoutubeHomeSimulator);
     $("abUrlA").addEventListener("input", () => {
@@ -2876,7 +2885,7 @@
   async function loadMyChannelView() {
     const auth = await loadGoogleAuthStatus();
     if (auth && (auth.selected_channel_id || (auth.channels && auth.channels.length))) {
-      await loadMyChannelComparison();
+      await Promise.all([loadMyChannelComparison(), loadVoiceProfileForChannel()]);
     }
     refreshIcons();
   }
@@ -4053,6 +4062,7 @@
     }
 
     state.myAiPlanMd = formatPlanJsonToMarkdown(parsed);
+    const oneFix = parsed.the_one_fix || null;
     const diag = parsed.diagnosis || {};
     const kt = parsed.keywords_and_tags || {};
     const ideas = parsed.video_ideas || [];
@@ -4061,8 +4071,31 @@
     const weeks = parsed.action_plan_30_days || [];
     const allChannelTags = (kt.recommended_tags || []).join(", ");
 
+    const oneFixHtml = oneFix && oneFix.title
+      ? `
+        <div class="p-4 rounded-lg bg-amber-500/10 border border-amber-500/35 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-400">Ưu tiên số 1 tuần này (Chuẩn yt-audit)</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">THE ONE FIX</span>
+          </div>
+          <div class="text-sm font-bold text-slate-100">${esc(oneFix.title)}</div>
+          ${oneFix.why ? `<p class="text-xs text-slate-300">${esc(oneFix.why)}</p>` : ""}
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1 text-xs">
+            <div class="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-200">
+              <strong class="block text-emerald-400 mb-0.5">Việc cần làm ngay tuần này:</strong>
+              ${esc(oneFix.this_week_action || "")}
+            </div>
+            <div class="p-2.5 rounded bg-rose-500/10 border border-rose-500/25 text-rose-200">
+              <strong class="block text-rose-400 mb-0.5">Việc CHƯA NÊN LÀM vội:</strong>
+              ${esc(oneFix.not_to_do_yet || "")}
+            </div>
+          </div>
+        </div>`
+      : "";
+
     contentEl.innerHTML = `
       <div class="space-y-5">
+        ${oneFixHtml}
         <!-- 1. Chẩn đoán Tổng quan -->
         <div class="p-4 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] space-y-3">
           <div class="text-xs font-semibold uppercase tracking-wider text-blue-400">1. Chẩn đoán Vị thế Kênh</div>
@@ -4620,6 +4653,191 @@
     });
   }
 
+  // ─── Công cụ Chuẩn Hóa theo youtube-agent-skill ───────────────────────────────
+  let abLintTimer = null;
+
+  async function runLivePackageLint() {
+    const box = $("abPackageLintBox");
+    const title = ($("abTitleA")?.value || "").trim();
+    const thumbText = ($("abThumbTextA")?.value || "").trim();
+    if (!box || !title) return;
+
+    try {
+      const r = await apiFetch("/api/tools/package-lint", {
+        method: "POST",
+        body: JSON.stringify({ title, thumb_text: thumbText || null }),
+      });
+      const scoreColor = r.score >= 80 ? "text-emerald-400" : (r.score >= 60 ? "text-amber-400" : "text-rose-400");
+      const issuesHtml = (r.issues || []).map((it) =>
+        `<div class="text-amber-300">⚠ ${esc(it.message)}</div>`
+      ).join("");
+      const goodHtml = (r.good || []).map((g) =>
+        `<div class="text-emerald-300">✓ ${esc(g)}</div>`
+      ).join("");
+
+      box.innerHTML = `
+        <div class="flex items-center justify-between gap-2 pb-1 border-b border-[var(--border-subtle)]">
+          <span class="font-semibold text-slate-200">Kiểm tra Cặp Đôi Tiêu đề &amp; Ảnh bìa (Chuẩn yt-package)</span>
+          <span class="font-mono font-bold ${scoreColor}">${r.score}/100 điểm • ${r.chars} ký tự</span>
+        </div>
+        <div class="space-y-1 pt-1">${issuesHtml}${goodHtml}</div>
+      `;
+    } catch (_) {}
+  }
+
+  async function runHookScoreTool() {
+    const text = ($("hookScoreInput")?.value || "").trim();
+    const box = $("hookScoreResultBox");
+    if (!text) {
+      toast("Hãy nhập câu mở đầu nháp trước khi chấm điểm.", "info");
+      return;
+    }
+    try {
+      const r = await apiFetch("/api/tools/hook-score", {
+        method: "POST",
+        body: JSON.stringify({ hook_text: text }),
+      });
+      const bandColor = r.verdict >= 72 ? "text-emerald-400" : (r.verdict >= 55 ? "text-amber-400" : "text-rose-400");
+      const labels = {
+        SPECIFICITY: "Độ cụ thể",
+        ADDRESS: "Gọi người xem",
+        STAKES: "Cái giá phải trả",
+        CURIOSITY: "Độ tò mò",
+        BREVITY: "Độ gọn (9-24 từ)",
+      };
+      const propsHtml = Object.entries(r.properties || {}).map(([k, v]) => `
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-300 w-32">${esc(labels[k] || k)}</span>
+          <div class="flex-1 h-1.5 rounded-full bg-[#1a2438] overflow-hidden">
+            <div class="h-full rounded-full ${v >= 70 ? "bg-emerald-500" : (v >= 50 ? "bg-amber-500" : "bg-rose-500")}" style="width: ${v}%"></div>
+          </div>
+          <span class="font-mono w-8 text-right text-slate-200">${v}</span>
+        </div>
+      `).join("");
+
+      box.classList.remove("hidden");
+      box.innerHTML = `
+        <div class="flex items-center justify-between pb-1.5 border-b border-[var(--border-subtle)]">
+          <span class="font-bold ${bandColor}">${r.verdict}/100 (${esc(r.band)}) • ${r.word_count} từ</span>
+          <span class="text-[11px] text-blue-300">${esc(r.formula)}</span>
+        </div>
+        <div class="space-y-1.5 py-1">${propsHtml}</div>
+        <div class="p-2 rounded bg-amber-500/10 border border-amber-500/25 text-amber-200">
+          <strong>Điểm yếu nhất cần sửa (${esc(labels[r.weakest] || r.weakest)}):</strong> ${esc(r.fix_hint)}
+        </div>
+      `;
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function handleRetentionCsvUpload(file) {
+    if (!file) return;
+    const box = $("retentionResultBox");
+    const dur = Number($("retentionDurationInput")?.value || 0) || null;
+    try {
+      const csvText = await file.text();
+      const r = await apiFetch("/api/tools/retention-analyze", {
+        method: "POST",
+        body: JSON.stringify({ csv_text: csvText, duration_sec: dur }),
+      });
+      const cliffsHtml = (r.cliffs || []).length
+        ? r.cliffs.map((c) => `<li>Tụt <strong>-${c.lost}%</strong> tại mốc ${c.at_seconds !== null ? `${c.at_seconds}s` : `${c.from}%`}</li>`).join("")
+        : "<li>Không có điểm rơi đột ngột &gt; 0.8%</li>";
+
+      box.classList.remove("hidden");
+      box.innerHTML = `
+        <div class="flex items-center justify-between pb-1.5 border-b border-[var(--border-subtle)]">
+          <span class="font-semibold text-slate-100">Đầu vào: ${r.start_pct}% → Kết thúc: ${r.end_pct}%</span>
+          <span class="font-mono font-bold ${r.hook_level === "good" ? "text-emerald-400" : (r.hook_level === "warn" ? "text-amber-400" : "text-rose-400")}">
+            Hook Leak 30s đầu: -${r.hook_leak}% (${esc(r.hook_verdict)})
+          </span>
+        </div>
+        <div class="text-slate-300"><strong>Điểm rơi dốc (Cliffs):</strong><ul class="list-disc pl-4 mt-1 space-y-0.5">${cliffsHtml}</ul></div>
+        <div class="text-slate-400"><strong>Độ trôi đoạn giữa (Slide):</strong> ${r.slide_per_unit}% / đơn vị</div>
+        <div class="p-2 rounded bg-blue-500/10 border border-blue-500/25 text-blue-200">${esc(r.advice)}</div>
+      `;
+      toast("Đã phân tích xong file Retention CSV!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function loadVoiceProfileForChannel() {
+    const cid = state.activeMyChannelId || "DEFAULT";
+    try {
+      const res = await apiFetch(`/api/voice-profile?channel_id=${encodeURIComponent(cid)}`);
+      const p = res.profile || {};
+      if ($("voiceTargetViewer")) $("voiceTargetViewer").value = p.target_viewer || "";
+      if ($("voiceToneStyle")) $("voiceToneStyle").value = p.tone_style || "";
+      if ($("voiceBannedWords")) $("voiceBannedWords").value = p.banned_words || "";
+      if ($("voiceSignaturePhrases")) $("voiceSignaturePhrases").value = p.signature_phrases || "";
+      if ($("voiceNoClaimRules")) $("voiceNoClaimRules").value = p.no_claim_rules || "";
+    } catch (_) {}
+  }
+
+  async function saveVoiceProfileFromForm() {
+    const cid = state.activeMyChannelId || "DEFAULT";
+    try {
+      await apiFetch("/api/voice-profile", {
+        method: "POST",
+        body: JSON.stringify({
+          channel_id: cid,
+          target_viewer: ($("voiceTargetViewer")?.value || "").trim(),
+          tone_style: ($("voiceToneStyle")?.value || "").trim(),
+          banned_words: ($("voiceBannedWords")?.value || "").trim(),
+          signature_phrases: ($("voiceSignaturePhrases")?.value || "").trim(),
+          no_claim_rules: ($("voiceNoClaimRules")?.value || "").trim(),
+        }),
+      });
+      toast("Đã lưu Hồ sơ Giọng điệu (Voice.md) cho kênh này!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function autoInferVoiceProfile() {
+    const btn = $("autoInferVoiceBtn");
+    const cid = state.activeMyChannelId || "DEFAULT";
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "AI đang đọc video kênh để học giọng điệu...";
+    }
+    try {
+      const res = await apiFetch("/api/voice-profile/auto-infer", {
+        method: "POST",
+        body: JSON.stringify({
+          channel_id: cid,
+          api_key: getStoredApiKey(),
+          model_name: getStoredModel(),
+        }),
+      });
+      const p = res.profile || {};
+      if ($("voiceTargetViewer")) $("voiceTargetViewer").value = p.target_viewer || "";
+      if ($("voiceToneStyle")) $("voiceToneStyle").value = p.tone_style || "";
+      if ($("voiceBannedWords")) $("voiceBannedWords").value = p.banned_words || "";
+      if ($("voiceSignaturePhrases")) $("voiceSignaturePhrases").value = p.signature_phrases || "";
+      if ($("voiceNoClaimRules")) $("voiceNoClaimRules").value = p.no_claim_rules || "";
+      toast("AI đã học xong giọng điệu kênh & lưu Voice.md!", "success");
+    } catch (err) {
+      toast(err.message, "error");
+      if (err.message.includes("API Key") || err.message.includes("Khóa")) openAiModal();
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+  }
+
+  function bindSkillStandardTools() {
+    $("runHookScoreBtn")?.addEventListener("click", runHookScoreTool);
+    $("retentionCsvFile")?.addEventListener("change", (e) => handleRetentionCsvUpload(e.target.files?.[0]));
+    $("saveVoiceProfileBtn")?.addEventListener("click", saveVoiceProfileFromForm);
+    $("autoInferVoiceBtn")?.addEventListener("click", autoInferVoiceProfile);
+  }
+
   // ─── Khởi động ───────────────────────────────────────────────────────────────
   document.addEventListener("DOMContentLoaded", () => {
     const cleanAutofilledSearch = () => {
@@ -4636,6 +4854,7 @@
     };
 
     bindEvents();
+    bindSkillStandardTools();
     cleanAutofilledSearch();
     refreshIcons();
     loadOverview();

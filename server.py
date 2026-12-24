@@ -18,6 +18,7 @@ import database as db
 import google_auth
 import scheduler
 import scraper
+import yt_skill_standards
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -1336,12 +1337,14 @@ def generate_my_channel_ai_optimization(req: OptimizeMyChannelRequest):
             return {"ok": True, "ai_plan": cached, "from_cache": True}
 
     api_key = _resolve_api_key(req.api_key)
+    voice_profile = db.get_voice_profile(my_channel["channel_id"])
     try:
         report_md = ai_analyzer.generate_channel_optimization_plan(
             api_key=api_key,
             my_channel=my_channel,
             comparison=comparison,
             model_name=req.model_name,
+            voice_profile=voice_profile,
         )
         db.save_channel_optimization(
             my_channel_id=my_channel["channel_id"],
@@ -1648,6 +1651,105 @@ def upload_thumbnail_to_youtube(req: UploadThumbnailRequest):
         raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=_friendly_youtube_write_error(exc)) from exc
+
+
+# ─── Bộ Công Cụ Chuẩn Hóa Theo youtube-agent-skill ────────────────────────────
+
+class HookScoreRequest(BaseModel):
+    hook_text: str
+
+
+class PackageLintRequest(BaseModel):
+    title: str
+    thumb_text: Optional[str] = None
+
+
+class ChaptersValidateRequest(BaseModel):
+    text: str
+
+
+class RetentionAnalyzeRequest(BaseModel):
+    csv_text: str
+    duration_sec: Optional[float] = None
+
+
+class VoiceProfileRequest(BaseModel):
+    channel_id: str = "DEFAULT"
+    target_viewer: str = ""
+    tone_style: str = ""
+    banned_words: str = ""
+    signature_phrases: str = ""
+    no_claim_rules: str = ""
+
+
+class AutoInferVoiceRequest(BaseModel):
+    channel_id: str = "DEFAULT"
+    api_key: str = ""
+    model_name: str = "gemini-3.8-flash"
+
+
+@app.post("/api/tools/hook-score")
+def score_hook_endpoint(req: HookScoreRequest):
+    return {"ok": True, **yt_skill_standards.score_hook(req.hook_text)}
+
+
+@app.post("/api/tools/package-lint")
+def lint_package_endpoint(req: PackageLintRequest):
+    return {"ok": True, **yt_skill_standards.lint_title_thumbnail_pairing(req.title, req.thumb_text)}
+
+
+@app.post("/api/tools/chapters-validate")
+def validate_chapters_endpoint(req: ChaptersValidateRequest):
+    return {"ok": True, **yt_skill_standards.validate_chapters(req.text)}
+
+
+@app.post("/api/tools/retention-analyze")
+def analyze_retention_endpoint(req: RetentionAnalyzeRequest):
+    try:
+        res = yt_skill_standards.analyze_retention_csv(req.csv_text, duration_sec=req.duration_sec)
+        return {"ok": True, **res}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/voice-profile")
+def get_voice_profile_endpoint(channel_id: str = Query("DEFAULT")):
+    return {"ok": True, "channel_id": channel_id, "profile": db.get_voice_profile(channel_id)}
+
+
+@app.post("/api/voice-profile")
+def save_voice_profile_endpoint(req: VoiceProfileRequest):
+    profile = {
+        "target_viewer": req.target_viewer.strip(),
+        "tone_style": req.tone_style.strip(),
+        "banned_words": req.banned_words.strip(),
+        "signature_phrases": req.signature_phrases.strip(),
+        "no_claim_rules": req.no_claim_rules.strip(),
+    }
+    db.save_voice_profile(req.channel_id, profile)
+    return {"ok": True, "profile": profile}
+
+
+@app.post("/api/voice-profile/auto-infer")
+def auto_infer_voice_profile_endpoint(req: AutoInferVoiceRequest):
+    api_key = _resolve_api_key(req.api_key)
+    cid = (req.channel_id or "").strip()
+    my_channel = db.get_my_channel_by_id(cid) if cid and cid != "DEFAULT" else None
+    if not my_channel:
+        saved = db.get_my_channels()
+        my_channel = saved[0] if saved else {"channel_id": "DEFAULT", "title": "Kênh của tôi", "description": ""}
+    _, raw_rows = db.get_my_channel_videos_for_analytics(my_channel["channel_id"])
+    try:
+        inferred = ai_analyzer.infer_voice_profile_from_videos(
+            api_key=api_key,
+            my_channel=my_channel,
+            my_videos=raw_rows,
+            model_name=req.model_name,
+        )
+        db.save_voice_profile(my_channel["channel_id"], inferred)
+        return {"ok": True, "channel_id": my_channel["channel_id"], "profile": inferred}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi khi tự học giọng điệu kênh: {exc}") from exc
 
 
 if __name__ == "__main__":

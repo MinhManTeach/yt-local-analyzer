@@ -3346,3 +3346,29 @@ def update_my_channel_video_local(
         cur.execute(f"UPDATE my_channel_videos SET {', '.join(fields)} WHERE video_id = ?", params)
         conn.commit()
     conn.close()
+
+
+# ─── Hồ Sơ Giọng Điệu Kênh (templates/voice.md — youtube-agent-skill) ─────────
+
+def save_voice_profile(channel_id: str, profile: Dict):
+    cid = (channel_id or "").strip() or "DEFAULT"
+    set_app_setting(f"voice_profile::{cid}", json.dumps(profile, ensure_ascii=False))
+
+
+def get_voice_profile(channel_id: Optional[str] = None) -> Dict:
+    cid = (channel_id or "").strip() or "DEFAULT"
+    raw = get_app_setting(f"voice_profile::{cid}") or get_app_setting("voice_profile::DEFAULT")
+    if raw:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {
+        "target_viewer": "",
+        "tone_style": "",
+        "banned_words": "",
+        "signature_phrases": "",
+        "no_claim_rules": "",
+    }

@@ -576,6 +576,7 @@ def generate_channel_optimization_plan(
     my_channel: Dict,
     comparison: Dict,
     model_name: str = "gemini-3.8-flash",
+    voice_profile: Optional[Dict] = None,
 ) -> str:
     """
     Dùng Gemini phân tích nội dung kênh của người dùng so với kênh đối thủ
@@ -633,14 +634,20 @@ Hãy phân tích dữ liệu thực tế của kênh người dùng so với cá
 
 ### Từ khóa/Chủ đề Đối Thủ đang thắng nhưng Kênh Tôi chưa làm:
 {gaps_txt}
-
+{format_voice_profile_block(voice_profile)}
 ---
-Hãy trả về DUY NHẤT một JSON hợp lệ (không bọc markdown code fence) theo đúng cấu trúc sau để hệ thống hiển thị thành các thẻ trực quan (toàn bộ nội dung bằng tiếng Việt tự nhiên, sắc bén, đi thẳng vào hành động):
+Hãy trả về DUY NHẤT một JSON hợp lệ (không bọc markdown code fence) theo đúng cấu trúc sau để hệ thống hiển thị thành các thẻ trực quan (toàn bộ nội dung bằng tiếng Việt tự nhiên, sắc bén, đi thẳng vào hành động, KHÔNG bịa số liệu):
 
 {{
+  "the_one_fix": {{
+    "title": "1 ĐIỂM SỬA LỚN NHẤT TUẦN NÀY (Chỉ 1 đòn bẩy quan trọng nhất)",
+    "why": "Lý do vì sao sửa đúng 1 điểm này tạo tác động mạnh hơn mọi việc khác lúc này.",
+    "this_week_action": "Việc cụ thể làm ngay trong tuần này để xử lý điểm đó.",
+    "not_to_do_yet": "1-2 việc CHƯA NÊN LÀM vội (tránh phân tán sức lực)."
+  }},
   "diagnosis": {{
     "summary": "Tóm tắt 2 câu chẩn đoán vị thế kênh của tôi so với đối thủ.",
-    "strengths": ["Điểm mạnh 1 cần giữ", "Điểm mạnh 2 cần nhân bản"],
+    "strengths": ["Điểm mạnh cụ thể 1 cần giữ (không nói chung chung)", "Điểm mạnh cụ thể 2 cần nhân bản"],
     "bottlenecks": ["Điểm nghẽn 1 đang kìm hãm đề xuất", "Điểm nghẽn 2 cần sửa ngay"]
   }},
   "keywords_and_tags": {{
@@ -1231,3 +1238,71 @@ def generate_ai_thumbnail(
     raise RuntimeError(
         f"Không thể tạo ảnh bìa bằng AI (API Key có thể chưa hỗ trợ model tạo ảnh hoặc hết hạn mức): {last_err}"
     )
+
+
+def format_voice_profile_block(voice_profile: Optional[Dict]) -> str:
+    """Chuyển Hồ sơ Giọng điệu Kênh (chuẩn templates/voice.md) thành đoạn chỉ dẫn cho mọi prompt AI."""
+    if not voice_profile:
+        return ""
+    parts = []
+    if voice_profile.get("target_viewer"):
+        parts.append(f"- Khán giả mục tiêu cụ thể: {voice_profile['target_viewer']}")
+    if voice_profile.get("tone_style"):
+        parts.append(f"- Giọng điệu & văn phong thật trên video: {voice_profile['tone_style']}")
+    if voice_profile.get("banned_words"):
+        parts.append(f"- Từ KHÔNG BAO GIỜ DÙNG: {voice_profile['banned_words']}")
+    if voice_profile.get("signature_phrases"):
+        parts.append(f"- Cụm từ đặc trưng hay dùng: {voice_profile['signature_phrases']}")
+    if voice_profile.get("no_claim_rules"):
+        parts.append(f"- Nguyên tắc không nói quá / không bịa: {voice_profile['no_claim_rules']}")
+    if not parts:
+        return ""
+    return "\n## HỒ SƠ GIỌNG ĐIỆU KÊNH (VOICE.MD — BẮT BUỘC TUÂN THỦ)\n" + "\n".join(parts) + "\n"
+
+
+def infer_voice_profile_from_videos(
+    api_key: str,
+    my_channel: Dict,
+    my_videos: List[Dict],
+    model_name: str = "gemini-3.8-flash",
+) -> Dict:
+    """
+    Tự động đọc tiêu đề + mô tả các video tốt nhất trên kênh để suy ra Hồ sơ Giọng điệu (voice.md).
+    """
+    client = genai.Client(api_key=api_key)
+    samples = []
+    for v in my_videos[:10]:
+        samples.append(f"- Tiêu đề: {v.get('title', '')} | Mô tả ngắn: {(v.get('description') or '')[:180]}")
+    samples_txt = "\n".join(samples) or "- Chưa có video mẫu"
+
+    prompt = f"""
+Bạn là biên tập viên YouTube. Dựa trên kênh sau, hãy trích xuất Hồ sơ Giọng điệu (chuẩn voice.md) để mọi kịch bản/tiêu đề AI viết ra nghe đúng chất của chủ kênh.
+
+- Tên kênh: {my_channel.get('title', 'Kênh của tôi')}
+- Mô tả kênh: {(my_channel.get('description') or '')[:500]}
+- Danh sách video tiêu biểu:
+{samples_txt}
+
+Trả về DUY NHẤT JSON hợp lệ bằng Tiếng Việt gồm đúng 5 trường:
+{{
+  "target_viewer": "Mô tả đúng 1 kiểu người xem cụ thể kênh đang nói chuyện cùng (không viết chung chung kiểu 'mọi người')",
+  "tone_style": "Mô tả giọng điệu thực tế (VD: kể chuyện điềm tĩnh, sắc bén, hoặc giải thích gần gũi)",
+  "banned_words": "5-8 từ sáo rỗng nên tránh (VD: bùng nổ, bí mật động trời, siêu đỉnh, unlock, game-changer)",
+  "signature_phrases": "3-5 cụm từ/cách mở câu hợp với kênh này",
+  "no_claim_rules": "Những điều không bao giờ bịa đặt (VD: không bịa số liệu, không hứa hẹn kết quả không kiểm chứng)"
+}}
+"""
+    response = _generate_with_fallback(
+        client=client,
+        model_name=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    parsed = json.loads(response.text)
+    return {
+        "target_viewer": str(parsed.get("target_viewer") or "").strip(),
+        "tone_style": str(parsed.get("tone_style") or "").strip(),
+        "banned_words": str(parsed.get("banned_words") or "").strip(),
+        "signature_phrases": str(parsed.get("signature_phrases") or "").strip(),
+        "no_claim_rules": str(parsed.get("no_claim_rules") or "").strip(),
+    }
