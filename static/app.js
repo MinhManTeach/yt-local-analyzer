@@ -5316,8 +5316,8 @@
     box.scrollTop = box.scrollHeight;
     if (btn) btn.disabled = true;
     try {
-      const apiKey = (localStorage.getItem("yt_gemini_api_key") || "").trim();
-      const modelName = localStorage.getItem("yt_gemini_model") || "gemini-3.8-flash";
+      const apiKey = getStoredApiKey().trim();
+      const modelName = getStoredModel();
       const res = await apiFetch("/api/ai/coach", {
         method: "POST",
         body: JSON.stringify({
